@@ -207,15 +207,28 @@ private fun RecordControls(vm: EcgViewModel, status: LiveStatus, durationSec: In
                     OutlinedButton(onClick = { vm.engine.cancel() }, Modifier.weight(1f)) { Text("Cancel") }
                 }
             }
-            RecState.RECORDING -> {
+            RecState.RECORDING, RecState.PAUSED -> {
+                val paused = status.recState == RecState.PAUSED
                 Row {
-                    Text("Recording", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        if (paused) "Paused" else "Recording",
+                        Modifier.weight(1f),
+                        style = MaterialTheme.typography.titleMedium,
+                        color = if (paused) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
+                    )
                     Text("${status.recordedSec.toInt()} / ${status.targetSec} s", style = MaterialTheme.typography.titleMedium)
                 }
                 LinearProgressIndicator(
                     progress = { (status.recordedSec / status.targetSec).coerceIn(0f, 1f) },
                     modifier = Modifier.fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp)),
                 )
+                if (paused) {
+                    Text(
+                        "Signal lost — rest two fingers of each hand on the electrodes. Recording resumes on its own.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     Button(onClick = { vm.engine.finish() }, Modifier.weight(1f)) { Text("Stop & save") }
                     OutlinedButton(

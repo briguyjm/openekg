@@ -14,6 +14,7 @@ data class AppSettings(
     val lowpassHz: Double = 40.0,
     val durationSec: Int = 30,
     val autoStart: Boolean = true,
+    val leadOffPause: Boolean = true,
     val saveAudio: Boolean = true,
     val micSource: MicSource = MicSource.AUTO,
 ) {
@@ -40,6 +41,7 @@ class SettingsStore(context: Context) {
             lowpassHz = prefs.getFloat("lowpassHz", d.lowpassHz.toFloat()).toDouble(),
             durationSec = prefs.getInt("durationSec", d.durationSec),
             autoStart = prefs.getBoolean("autoStart", d.autoStart),
+            leadOffPause = prefs.getBoolean("leadOffPause", d.leadOffPause),
             saveAudio = prefs.getBoolean("saveAudio", d.saveAudio),
             micSource = runCatching { MicSource.valueOf(prefs.getString("micSource", null)!!) }
                 .getOrDefault(d.micSource),
@@ -55,6 +57,7 @@ class SettingsStore(context: Context) {
         putFloat("lowpassHz", s.lowpassHz.toFloat())
         putInt("durationSec", s.durationSec)
         putBoolean("autoStart", s.autoStart)
+        putBoolean("leadOffPause", s.leadOffPause)
         putBoolean("saveAudio", s.saveAudio)
         putString("micSource", s.micSource.name)
     }

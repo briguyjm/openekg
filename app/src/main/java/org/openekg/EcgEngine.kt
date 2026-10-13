@@ -24,7 +24,7 @@ import java.io.File
 import java.util.Locale
 import kotlin.math.roundToInt
 
-enum class RecState { IDLE, ARMED, RECORDING, SAVING }
+enum class RecState { IDLE, ARMED, RECORDING, PAUSED, SAVING }
 
 data class LiveStatus(
     val listening: Boolean = false,
@@ -158,6 +158,11 @@ class EcgEngine(
         // decoded beats (live, for the trace; and authoritatively from the full recording on save).
         val demod = FmDemodulator(cap.sampleRate, s.carrierHz, s.hzPerMv, if (s.autoPolarity) false else s.invert)
         var liveInvert = false
+        // Lead-off auto-pause: when contact is lost mid-recording, stop appending (audio + ECG) so
+        // the saved strip stays continuous, and resume when a clean signal returns.
+        var paused = false
+        var noneTicks = 0
+        var goodTicks = 0
         val liveFilter = s.filterSpec.chain(fsOut.toDouble())
         val sink = FloatSink()
         val floats = FloatArray(8192)
@@ -265,6 +270,7 @@ class EcgEngine(
             armSeconds = 0
             startNowRequested = false
             finishRequested = false
+            paused = false; noneTicks = 0; goodTicks = 0
             status.update { it.copy(recState = RecState.RECORDING, recordedSec = 0f, targetSec = seconds) }
             Log.i(TAG, "recording $id started (${seconds}s)")
         }
@@ -294,10 +300,17 @@ class EcgEngine(
                 traceVersion.value++
 
                 rec?.let { r ->
-                    r.wav?.write(pcm, n)
-                    for (k in 0 until sink.size) r.raw.add(sink.data[k])
-                    status.update { it.copy(recordedSec = r.raw.size.toFloat() / fsOut) }
-                    if (finishRequested || r.raw.size >= r.targetSamples) {
+                    if (!paused) {
+                        r.wav?.write(pcm, n)
+                        for (k in 0 until sink.size) r.raw.add(sink.data[k])
+                    }
+                    status.update {
+                        it.copy(
+                            recordedSec = r.raw.size.toFloat() / fsOut,
+                            recState = if (paused) RecState.PAUSED else RecState.RECORDING,
+                        )
+                    }
+                    if (finishRequested || (!paused && r.raw.size >= r.targetSamples)) {
                         finishRequested = false
                         rec = null
                         finalize(r, keep = true)
@@ -311,11 +324,25 @@ class EcgEngine(
                     val st = demod.takeStats()
                     goodRun = if (st.quality == SignalQuality.GOOD) goodRun + 1 else 0
                     rec?.let { r ->
-                        r.windows++
-                        r.qualityMarks.add(intArrayOf(r.raw.size, st.quality.ordinal))
-                        if (st.quality == SignalQuality.GOOD) {
-                            r.goodWindows++
-                            r.offsetSum += st.meanOffsetHz; r.offsetN++
+                        if (s.leadOffPause) {
+                            noneTicks = if (st.quality == SignalQuality.NONE) noneTicks + 1 else 0
+                            goodTicks = if (st.quality == SignalQuality.GOOD) goodTicks + 1 else 0
+                            if (!paused && noneTicks >= LEAD_OFF_TICKS) {
+                                paused = true
+                                Log.i(TAG, "recording ${r.id}: lead-off, paused at ${r.raw.size / fsOut}s")
+                            } else if (paused && goodTicks >= RESUME_TICKS) {
+                                paused = false
+                                Log.i(TAG, "recording ${r.id}: signal restored, resumed")
+                            }
+                        }
+                        // Only account for samples actually recorded (paused time is skipped).
+                        if (!paused) {
+                            r.windows++
+                            r.qualityMarks.add(intArrayOf(r.raw.size, st.quality.ordinal))
+                            if (st.quality == SignalQuality.GOOD) {
+                                r.goodWindows++
+                                r.offsetSum += st.meanOffsetHz; r.offsetN++
+                            }
                         }
                     }
                     if (statTicks % 4 == 0) {
@@ -385,6 +412,9 @@ class EcgEngine(
     companion object {
         const val TAG = "OpenEKG"
         const val QUALITY_WINDOW_SEC = 0.25
+        // Stats tick every 0.25 s: pause after ~1.5 s with no carrier, resume after ~0.75 s of good.
+        const val LEAD_OFF_TICKS = 6
+        const val RESUME_TICKS = 3
     }
 }
 

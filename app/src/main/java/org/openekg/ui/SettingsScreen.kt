@@ -46,6 +46,12 @@ fun SettingsScreen(vm: EcgViewModel) {
         Chips(listOf(30, 60, 120, 300), s.durationSec, ::formatDuration) { v -> set { it.copy(durationSec = v) } }
 
         SwitchRow("Start automatically when the signal is good", s.autoStart) { v -> set { it.copy(autoStart = v) } }
+        SwitchRow("Pause when contact is lost", s.leadOffPause) { v -> set { it.copy(leadOffPause = v) } }
+        Text(
+            "Recording pauses if you lift your fingers and resumes when the signal returns, keeping the saved strip continuous.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
         SwitchRow("Save raw microphone audio (WAV, ~5.8 MB/min)", s.saveAudio) { v -> set { it.copy(saveAudio = v) } }
 
         HorizontalDivider()
