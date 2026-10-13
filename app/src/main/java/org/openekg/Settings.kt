@@ -1,0 +1,61 @@
+package org.openekg
+
+import android.content.Context
+import androidx.core.content.edit
+import org.openekg.audio.MicSource
+import org.openekg.dsp.EcgFilterSpec
+
+data class AppSettings(
+    val carrierHz: Double = 19_000.0,
+    val hzPerMv: Double = 200.0,
+    val autoPolarity: Boolean = true,
+    val invert: Boolean = false,
+    val mainsHz: Int = 60,
+    val lowpassHz: Double = 40.0,
+    val durationSec: Int = 30,
+    val autoStart: Boolean = true,
+    val saveAudio: Boolean = true,
+    val micSource: MicSource = MicSource.AUTO,
+) {
+    val filterSpec get() = EcgFilterSpec(highpassHz = 0.5, mainsHz = mainsHz, lowpassHz = lowpassHz)
+
+    /** True if a change requires restarting capture/demodulation. */
+    fun decoderDiffers(o: AppSettings) =
+        carrierHz != o.carrierHz || hzPerMv != o.hzPerMv || invert != o.invert ||
+            autoPolarity != o.autoPolarity ||
+            micSource != o.micSource || mainsHz != o.mainsHz || lowpassHz != o.lowpassHz
+}
+
+class SettingsStore(context: Context) {
+    private val prefs = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
+
+    fun load(): AppSettings {
+        val d = AppSettings()
+        return AppSettings(
+            carrierHz = prefs.getFloat("carrierHz", d.carrierHz.toFloat()).toDouble(),
+            hzPerMv = prefs.getFloat("hzPerMv", d.hzPerMv.toFloat()).toDouble(),
+            autoPolarity = prefs.getBoolean("autoPolarity", d.autoPolarity),
+            invert = prefs.getBoolean("invert", d.invert),
+            mainsHz = prefs.getInt("mainsHz", d.mainsHz),
+            lowpassHz = prefs.getFloat("lowpassHz", d.lowpassHz.toFloat()).toDouble(),
+            durationSec = prefs.getInt("durationSec", d.durationSec),
+            autoStart = prefs.getBoolean("autoStart", d.autoStart),
+            saveAudio = prefs.getBoolean("saveAudio", d.saveAudio),
+            micSource = runCatching { MicSource.valueOf(prefs.getString("micSource", null)!!) }
+                .getOrDefault(d.micSource),
+        )
+    }
+
+    fun save(s: AppSettings) = prefs.edit {
+        putFloat("carrierHz", s.carrierHz.toFloat())
+        putFloat("hzPerMv", s.hzPerMv.toFloat())
+        putBoolean("autoPolarity", s.autoPolarity)
+        putBoolean("invert", s.invert)
+        putInt("mainsHz", s.mainsHz)
+        putFloat("lowpassHz", s.lowpassHz.toFloat())
+        putInt("durationSec", s.durationSec)
+        putBoolean("autoStart", s.autoStart)
+        putBoolean("saveAudio", s.saveAudio)
+        putString("micSource", s.micSource.name)
+    }
+}

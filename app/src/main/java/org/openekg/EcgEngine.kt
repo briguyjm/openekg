@@ -1,0 +1,345 @@
+package org.openekg
+
+import android.content.Context
+import android.os.Build
+import android.os.Process
+import android.util.Log
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import org.openekg.audio.MicCapture
+import org.openekg.audio.MicSource
+import org.openekg.data.RecordingMeta
+import org.openekg.data.RecordingStore
+import org.openekg.data.WavWriter
+import org.openekg.dsp.DemodStats
+import org.openekg.dsp.FloatSink
+import org.openekg.dsp.FmDemodulator
+import org.openekg.dsp.QrsDetector
+import org.openekg.dsp.SignalQuality
+import java.io.File
+import java.util.Locale
+import kotlin.math.roundToInt
+
+enum class RecState { IDLE, ARMED, RECORDING, SAVING }
+
+data class LiveStatus(
+    val listening: Boolean = false,
+    val stats: DemodStats = DemodStats.EMPTY,
+    val heartRate: Int? = null,
+    val recState: RecState = RecState.IDLE,
+    val recordedSec: Float = 0f,
+    val targetSec: Int = 30,
+    val micSource: String = "",
+    val error: String? = null,
+)
+
+/** Ring buffer of display samples, written by the capture thread and read by the UI. */
+class TraceBuffer(val capacity: Int) {
+    private val data = FloatArray(capacity)
+    private var write = 0
+    private var filled = 0
+
+    @Synchronized fun add(v: Float) {
+        data[write] = v
+        write = (write + 1) % capacity
+        if (filled < capacity) filled++
+    }
+
+    /** Copies up to dst.size most recent samples, oldest first; returns the count. */
+    @Synchronized fun snapshot(dst: FloatArray): Int {
+        val n = minOf(dst.size, filled)
+        var src = (write - n + capacity) % capacity
+        for (i in 0 until n) {
+            dst[i] = data[src]
+            src++
+            if (src == capacity) src = 0
+        }
+        return n
+    }
+
+    @Synchronized fun clear() {
+        write = 0; filled = 0
+    }
+}
+
+/**
+ * Owns the microphone thread: demodulates continuously for the live view, and when armed,
+ * records raw audio + decoded ECG and hands the result to [RecordingStore].
+ *
+ * Telemetry is logged once a second under tag "OpenEKG" so a session can be watched with
+ * `adb logcat -s OpenEKG`.
+ */
+class EcgEngine(
+    private val context: Context,
+    private val store: RecordingStore,
+    private val scope: CoroutineScope,
+) {
+    val status = MutableStateFlow(LiveStatus())
+    val trace = TraceBuffer(FmDemodulator.OUTPUT_RATE * 10)
+    val traceVersion = MutableStateFlow(0L)
+    val saved = MutableSharedFlow<String>(extraBufferCapacity = 4)
+
+    private var thread: Thread? = null
+    private var capture: MicCapture? = null
+
+    // requests from the UI thread, consumed by the capture thread
+    @Volatile private var armSeconds = 0
+    @Volatile private var armAuto = true
+    @Volatile private var startNowRequested = false
+    @Volatile private var finishRequested = false
+    @Volatile private var cancelRequested = false
+
+    val isRunning get() = thread != null
+
+    fun start(settings: AppSettings) {
+        if (thread != null) return
+        val source = settings.micSource.resolve(context)
+        val cap = MicCapture(source)
+        capture = cap
+        thread = Thread({ runCapture(cap, source, settings) }, "ecg-capture").apply { start() }
+    }
+
+    fun stop() {
+        capture?.stop()
+        thread?.join(2_000)
+        thread = null
+        capture = null
+    }
+
+    /** Arms a recording; it begins when the signal is good (or immediately if not [auto]). */
+    fun arm(seconds: Int, auto: Boolean) {
+        cancelRequested = false
+        finishRequested = false
+        armAuto = auto
+        startNowRequested = !auto
+        armSeconds = seconds
+    }
+
+    fun startNow() {
+        startNowRequested = true
+    }
+
+    /** Stops an in-progress recording early and saves it. */
+    fun finish() {
+        finishRequested = true
+    }
+
+    /** Disarms, or discards an in-progress recording. */
+    fun cancel() {
+        cancelRequested = true
+    }
+
+    private class Active(
+        val id: String,
+        val startedAt: Long,
+        val targetSamples: Int,
+        val wav: WavWriter?,
+        val settings: AppSettings,
+        val source: MicSource,
+        val latency: Double,
+    ) {
+        val raw = FloatSink(targetSamples + 1024)
+        var windows = 0
+        var goodWindows = 0
+        var offsetSum = 0.0
+        var offsetN = 0
+    }
+
+    private fun runCapture(cap: MicCapture, source: MicSource, s: AppSettings) {
+        Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO)
+        val fsOut = FmDemodulator.OUTPUT_RATE
+        // In auto-polarity mode the demodulator stays un-inverted and polarity is decided from the
+        // decoded beats (live, for the trace; and authoritatively from the full recording on save).
+        val demod = FmDemodulator(cap.sampleRate, s.carrierHz, s.hzPerMv, if (s.autoPolarity) false else s.invert)
+        var liveInvert = false
+        val liveFilter = s.filterSpec.chain(fsOut.toDouble())
+        val sink = FloatSink()
+        val floats = FloatArray(8192)
+        val statsEvery = cap.sampleRate / 4
+        var sinceStats = 0
+        var statTicks = 0
+        var goodRun = 0
+        var heartRate: Int? = null
+        val hrWindow = FloatArray(fsOut * 8)
+        var rec: Active? = null
+
+        trace.clear()
+        status.update { it.copy(listening = true, micSource = source.label, error = null) }
+        Log.i(TAG, "listening: carrier=${s.carrierHz} Hz, ${s.hzPerMv} Hz/mV, " +
+            "polarity=${if (s.autoPolarity) "auto" else if (s.invert) "inverted" else "normal"}, source=${source.label}")
+
+        fun finalize(r: Active, keep: Boolean) {
+            r.wav?.close()
+            val dir = store.dir(r.id)
+            if (!keep || r.raw.size < fsOut * 3) {
+                dir.deleteRecursively()
+                status.update { it.copy(recState = RecState.IDLE, recordedSec = 0f) }
+                Log.i(TAG, "recording ${r.id} discarded")
+                return
+            }
+            status.update { it.copy(recState = RecState.SAVING) }
+            val raw = r.raw.toArray()
+            scope.launch(Dispatchers.IO) {
+                val filtered = r.settings.filterSpec.applyOffline(raw, fsOut)
+                val peaks = QrsDetector.detect(filtered, fsOut)
+                // Decide polarity from the full recording (most reliable) and flip so R waves are
+                // upright. In manual mode the demodulator already applied the user's invert setting.
+                val inverted = if (r.settings.autoPolarity)
+                    QrsDetector.isInverted(filtered, peaks, fsOut) else r.settings.invert
+                if (r.settings.autoPolarity && inverted) {
+                    for (i in raw.indices) raw[i] = -raw[i]
+                    for (i in filtered.indices) filtered[i] = -filtered[i]
+                    Log.i(TAG, "recording ${r.id}: auto-polarity flipped signal (R waves were inverted)")
+                }
+                val meta = RecordingMeta(
+                    id = r.id,
+                    startedAtMillis = r.startedAt,
+                    sampleRate = fsOut,
+                    sampleCount = raw.size,
+                    heartRateBpm = QrsDetector.heartRate(peaks, fsOut),
+                    rPeaks = peaks,
+                    carrierHz = r.settings.carrierHz,
+                    carrierOffsetHz = if (r.offsetN > 0) r.offsetSum / r.offsetN else null,
+                    hzPerMv = r.settings.hzPerMv,
+                    inverted = inverted,
+                    filters = r.settings.filterSpec.describe(),
+                    micSource = r.source.label,
+                    goodSignalFraction = if (r.windows > 0) r.goodWindows.toDouble() / r.windows else 0.0,
+                    hasAudio = r.wav != null,
+                    audioSampleRate = cap.sampleRate,
+                    decoderLatencySec = r.latency,
+                    appVersion = BuildConfigInfo.versionName(context),
+                    device = "${Build.MANUFACTURER} ${Build.MODEL} (Android ${Build.VERSION.RELEASE})",
+                )
+                runCatching { store.save(meta, raw, filtered) }
+                    .onSuccess {
+                        Log.i(TAG, "saved ${r.id}: ${raw.size} samples, hr=${meta.heartRateBpm}, dir=${dir.absolutePath}")
+                        saved.tryEmit(r.id)
+                    }
+                    .onFailure { e ->
+                        Log.e(TAG, "save failed", e)
+                        status.update { it.copy(error = "Save failed: ${e.message}") }
+                    }
+                status.update { it.copy(recState = RecState.IDLE, recordedSec = 0f) }
+            }
+        }
+
+        fun begin() {
+            val now = System.currentTimeMillis()
+            val id = store.newId(now)
+            val dir = store.dir(id).apply { mkdirs() }
+            val seconds = armSeconds
+            rec = Active(
+                id = id,
+                startedAt = now,
+                targetSamples = seconds * fsOut,
+                wav = if (s.saveAudio) WavWriter(File(dir, RecordingStore.WAV), cap.sampleRate) else null,
+                settings = s,
+                source = source,
+                latency = demod.latencySec,
+            )
+            armSeconds = 0
+            startNowRequested = false
+            finishRequested = false
+            status.update { it.copy(recState = RecState.RECORDING, recordedSec = 0f, targetSec = seconds) }
+            Log.i(TAG, "recording $id started (${seconds}s)")
+        }
+
+        try {
+            cap.run { pcm, n ->
+                // control requests
+                if (cancelRequested) {
+                    cancelRequested = false
+                    armSeconds = 0
+                    rec?.let { finalize(it, keep = false) }
+                    rec = null
+                    status.update { it.copy(recState = RecState.IDLE, recordedSec = 0f) }
+                }
+                if (rec == null && armSeconds > 0) {
+                    if (status.value.recState != RecState.ARMED) {
+                        status.update { it.copy(recState = RecState.ARMED, targetSec = armSeconds) }
+                    }
+                    if (startNowRequested || (armAuto && goodRun >= 4)) begin()
+                }
+
+                for (i in 0 until n) floats[i] = pcm[i] / 32768f
+                sink.clear()
+                demod.process(floats, n, sink)
+                val sign = if (liveInvert) -1f else 1f
+                for (k in 0 until sink.size) trace.add(sign * liveFilter.process(sink.data[k].toDouble()).toFloat())
+                traceVersion.value++
+
+                rec?.let { r ->
+                    r.wav?.write(pcm, n)
+                    for (k in 0 until sink.size) r.raw.add(sink.data[k])
+                    status.update { it.copy(recordedSec = r.raw.size.toFloat() / fsOut) }
+                    if (finishRequested || r.raw.size >= r.targetSamples) {
+                        finishRequested = false
+                        rec = null
+                        finalize(r, keep = true)
+                    }
+                }
+
+                sinceStats += n
+                if (sinceStats >= statsEvery) {
+                    sinceStats = 0
+                    statTicks++
+                    val st = demod.takeStats()
+                    goodRun = if (st.quality == SignalQuality.GOOD) goodRun + 1 else 0
+                    rec?.let { r ->
+                        r.windows++
+                        if (st.quality == SignalQuality.GOOD) {
+                            r.goodWindows++
+                            r.offsetSum += st.meanOffsetHz; r.offsetN++
+                        }
+                    }
+                    if (statTicks % 4 == 0) {
+                        val got = trace.snapshot(hrWindow)
+                        val window = hrWindow.copyOf(got)
+                        val peaks = if (st.quality == SignalQuality.NONE) IntArray(0)
+                            else QrsDetector.detect(window, fsOut)
+                        heartRate = if (st.quality == SignalQuality.NONE) null else
+                            QrsDetector.heartRate(peaks, fsOut)?.roundToInt()
+                        // Self-correcting: the window already carries liveInvert, so if it still reads
+                        // inverted, flip; it settles upright within a couple of ticks.
+                        if (s.autoPolarity && st.quality == SignalQuality.GOOD &&
+                            QrsDetector.isInverted(window, peaks, fsOut)) {
+                            liveInvert = !liveInvert
+                        }
+                        val r = rec
+                        Log.i(TAG, String.format(Locale.US,
+                            "q=%-4s carrier=%6.1fdBFS total=%6.1fdBFS jitter=%7.1fHz offset=%+7.1fHz hr=%s %s",
+                            st.quality, st.carrierDbfs, st.totalDbfs, st.noiseHz, st.meanOffsetHz,
+                            heartRate?.toString() ?: "-",
+                            if (r != null) "REC ${r.raw.size / fsOut}/${r.targetSamples / fsOut}s" else status.value.recState.name))
+                    }
+                    status.update { it.copy(stats = st, heartRate = heartRate) }
+                }
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "capture failed", e)
+            status.update { it.copy(error = e.message ?: e.toString()) }
+        } finally {
+            rec?.let { finalize(it, keep = true) }
+            status.update {
+                it.copy(listening = false, stats = DemodStats.EMPTY, heartRate = null,
+                    recState = if (it.recState == RecState.SAVING) RecState.SAVING else RecState.IDLE)
+            }
+            Log.i(TAG, "stopped listening")
+        }
+    }
+
+    companion object {
+        const val TAG = "OpenEKG"
+    }
+}
+
+object BuildConfigInfo {
+    fun versionName(context: Context): String =
+        runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }
+            .getOrNull() ?: "?"
+}

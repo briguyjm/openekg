@@ -1,0 +1,4 @@
+<resources>
+    <style name="Theme.OpenEKG" parent="android:Theme.Material.Light.NoActionBar" />
+    <color name="ic_launcher_background">#FFFFF1F0</color>
+</resources>

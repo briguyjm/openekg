@@ -1,0 +1,136 @@
+package org.openekg.ui
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import org.openekg.AppSettings
+import org.openekg.EcgViewModel
+import org.openekg.audio.MicSource
+
+@Composable
+fun SettingsScreen(vm: EcgViewModel) {
+    val s by vm.settings.collectAsState()
+    fun set(f: (AppSettings) -> AppSettings) = vm.updateSettings(f(s))
+
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        Section("Recording length")
+        Chips(listOf(30, 60, 120, 300), s.durationSec, ::formatDuration) { v -> set { it.copy(durationSec = v) } }
+
+        SwitchRow("Start automatically when the signal is good", s.autoStart) { v -> set { it.copy(autoStart = v) } }
+        SwitchRow("Save raw microphone audio (WAV, ~5.8 MB/min)", s.saveAudio) { v -> set { it.copy(saveAudio = v) } }
+
+        HorizontalDivider()
+        Section("Filters")
+        Text("Mains notch", style = MaterialTheme.typography.bodyMedium)
+        Chips(listOf(60, 50, 0), s.mainsHz, { if (it == 0) "Off" else "$it Hz" }) { v -> set { it.copy(mainsHz = v) } }
+        SwitchRow("Enhanced filter (40 Hz low-pass)", s.lowpassHz > 0) { v -> set { it.copy(lowpassHz = if (v) 40.0 else 0.0) } }
+        Text(
+            "Saved recordings always contain both the raw and the filtered signal.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+
+        HorizontalDivider()
+        Section("Decoder")
+        SwitchRow("Auto-detect polarity", s.autoPolarity) { v -> set { it.copy(autoPolarity = v) } }
+        if (s.autoPolarity) {
+            Text(
+                "Flips the signal so R waves point up, regardless of how the device is held.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        } else {
+            SwitchRow("Invert polarity", s.invert) { v -> set { it.copy(invert = v) } }
+        }
+        Text("Microphone source", style = MaterialTheme.typography.bodyMedium)
+        Column {
+            MicSource.entries.forEach { src ->
+                Row(
+                    Modifier.fillMaxWidth().selectable(selected = s.micSource == src, onClick = { set { it.copy(micSource = src) } }),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    RadioButton(selected = s.micSource == src, onClick = null)
+                    Text(src.label, Modifier.padding(start = 8.dp, top = 10.dp, bottom = 10.dp))
+                }
+            }
+        }
+        NumberField("Carrier frequency (Hz)", s.carrierHz) { v -> if (v in 15_000.0..23_500.0) set { it.copy(carrierHz = v) } }
+        NumberField("Deviation (Hz per mV)", s.hzPerMv) { v -> if (v in 10.0..2_000.0) set { it.copy(hzPerMv = v) } }
+
+        HorizontalDivider()
+        Section("Storage")
+        Text(vm.store.root.absolutePath, style = MaterialTheme.typography.bodySmall)
+        Text(
+            "Copy to a computer with:\nadb pull ${vm.store.root.absolutePath.replace("/storage/emulated/0", "/sdcard")}",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+@Composable
+private fun Section(title: String) {
+    Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+}
+
+@Composable
+private fun SwitchRow(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(label, Modifier.weight(1f).padding(end = 12.dp))
+        Switch(checked = checked, onCheckedChange = onChange)
+    }
+}
+
+@Composable
+private fun <T> Chips(options: List<T>, selected: T, label: (T) -> String, onSelect: (T) -> Unit) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        options.forEach { o ->
+            FilterChip(selected = o == selected, onClick = { onSelect(o) }, label = { Text(label(o)) })
+        }
+    }
+}
+
+@Composable
+private fun NumberField(label: String, value: Double, onCommit: (Double) -> Unit) {
+    var text by remember(value) { mutableStateOf(if (value % 1.0 == 0.0) value.toInt().toString() else value.toString()) }
+    OutlinedTextField(
+        value = text,
+        onValueChange = { t ->
+            text = t
+            t.toDoubleOrNull()?.let(onCommit)
+        },
+        label = { Text(label) },
+        singleLine = true,
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+        modifier = Modifier.fillMaxWidth(),
+    )
+}

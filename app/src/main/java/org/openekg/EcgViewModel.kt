@@ -1,0 +1,121 @@
+package org.openekg
+
+import android.app.Application
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.openekg.data.RecordingMeta
+import org.openekg.data.RecordingStore
+import java.io.File
+
+sealed interface Screen {
+    data object Live : Screen
+    data object Recordings : Screen
+    data class Detail(val id: String) : Screen
+    data object Settings : Screen
+}
+
+class EcgViewModel(app: Application) : AndroidViewModel(app) {
+    val store = RecordingStore(app)
+    private val settingsStore = SettingsStore(app)
+    val engine = EcgEngine(app, store, viewModelScope)
+
+    private val _settings = MutableStateFlow(settingsStore.load())
+    val settings = _settings.asStateFlow()
+
+    private val _recordings = MutableStateFlow<List<RecordingMeta>>(emptyList())
+    val recordings = _recordings.asStateFlow()
+
+    var screen by mutableStateOf<Screen>(Screen.Live)
+        private set
+
+    /** Most recently saved recording, for the "saved" banner on the live screen. */
+    var lastSaved by mutableStateOf<String?>(null)
+        private set
+
+    private var foreground = false
+    private var micGranted = false
+
+    init {
+        refreshRecordings()
+        viewModelScope.launch {
+            engine.saved.collect { id ->
+                lastSaved = id
+                refreshRecordings()
+            }
+        }
+    }
+
+    fun navigate(to: Screen) {
+        screen = to
+        if (to == Screen.Recordings) refreshRecordings()
+        syncEngine()
+    }
+
+    fun back(): Boolean = when (screen) {
+        Screen.Live -> false
+        is Screen.Detail -> { navigate(Screen.Recordings); true }
+        else -> { navigate(Screen.Live); true }
+    }
+
+    fun onForeground(fg: Boolean, granted: Boolean) {
+        foreground = fg
+        micGranted = granted
+        syncEngine()
+    }
+
+    /** The microphone runs only while the live screen is visible. */
+    private fun syncEngine() {
+        val want = foreground && micGranted && screen == Screen.Live
+        if (want && !engine.isRunning) engine.start(_settings.value)
+        if (!want && engine.isRunning) engine.stop()
+    }
+
+    fun record(seconds: Int = _settings.value.durationSec, auto: Boolean = _settings.value.autoStart) {
+        lastSaved = null
+        engine.arm(seconds, auto)
+    }
+
+    fun updateSettings(s: AppSettings) {
+        val old = _settings.value
+        _settings.value = s
+        settingsStore.save(s)
+        if (engine.isRunning && s.decoderDiffers(old)) {
+            engine.stop()
+            syncEngine()
+        }
+    }
+
+    fun refreshRecordings() {
+        viewModelScope.launch {
+            _recordings.value = withContext(Dispatchers.IO) { store.list() }
+        }
+    }
+
+    suspend fun load(id: String): Triple<RecordingMeta, FloatArray, FloatArray> = withContext(Dispatchers.IO) {
+        val meta = store.readMeta(id)
+        val (raw, filtered) = store.readSignals(id)
+        Triple(meta, raw, filtered)
+    }
+
+    suspend fun zip(id: String): File = withContext(Dispatchers.IO) { store.zip(id) }
+
+    fun delete(id: String) {
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) { store.delete(id) }
+            if (lastSaved == id) lastSaved = null
+            navigate(Screen.Recordings)
+        }
+    }
+
+    override fun onCleared() {
+        engine.stop()
+    }
+}
