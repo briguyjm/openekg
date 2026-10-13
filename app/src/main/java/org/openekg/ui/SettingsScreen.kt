@@ -13,7 +13,9 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.InputChip
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Switch
@@ -102,6 +104,32 @@ fun SettingsScreen(vm: EcgViewModel) {
         }
         NumberField("Carrier frequency (Hz)", s.carrierHz) { v -> if (v in 15_000.0..23_500.0) set { it.copy(carrierHz = v) } }
         NumberField("Deviation (Hz per mV)", s.hzPerMv) { v -> if (v in 10.0..2_000.0) set { it.copy(hzPerMv = v) } }
+
+        HorizontalDivider()
+        Section("Questionnaire")
+        SwitchRow("Ask after each recording", s.questionnaireEnabled) { v -> set { it.copy(questionnaireEnabled = v) } }
+        if (s.questionnaireEnabled) {
+            Text("Questions (1–5 scales). Tap ✕ to remove.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                s.questionnaireItems.forEach { q ->
+                    InputChip(selected = true, onClick = { set { it.copy(questionnaireItems = it.questionnaireItems - q) } },
+                        label = { Text(q) }, trailingIcon = { Text("✕") })
+                }
+            }
+            var newQ by remember { mutableStateOf("") }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                OutlinedTextField(newQ, { newQ = it }, label = { Text("Add question") }, singleLine = true, modifier = Modifier.weight(1f))
+                OutlinedButton(
+                    onClick = {
+                        val q = newQ.trim()
+                        if (q.isNotEmpty()) set { it.copy(questionnaireItems = (it.questionnaireItems + q).distinct()) }
+                        newQ = ""
+                    },
+                    enabled = newQ.isNotBlank(),
+                ) { Text("Add") }
+            }
+        }
 
         HorizontalDivider()
         Section("Storage")

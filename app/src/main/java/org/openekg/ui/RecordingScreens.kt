@@ -16,6 +16,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
@@ -152,6 +153,7 @@ fun DetailScreen(vm: EcgViewModel, id: String) {
                 }
             }
         }
+        item { AnnotationsCard(vm, m) }
         items(rows) { row ->
             val from = row * fs * rowSeconds
             val to = minOf(m.sampleCount, from + fs * rowSeconds)
@@ -210,6 +212,36 @@ fun DetailScreen(vm: EcgViewModel, id: String) {
             confirmButton = { TextButton(onClick = { confirmDelete = false; vm.delete(id) }) { Text("Delete") } },
             dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } },
         )
+    }
+}
+
+@Composable
+private fun AnnotationsCard(vm: EcgViewModel, m: RecordingMeta) {
+    val hasAny = m.tags.isNotEmpty() || m.notes.isNotBlank() || m.ratings.isNotEmpty()
+    Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Details", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                TextButton(onClick = { vm.navigate(Screen.Annotate(m.id)) }) { Text(if (hasAny) "Edit" else "Add") }
+            }
+            if (!hasAny) {
+                Text("No tags, notes, or questionnaire yet.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            } else {
+                if (m.tags.isNotEmpty()) {
+                    androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        m.tags.forEach { AssistChip(onClick = {}, label = { Text(it) }) }
+                    }
+                }
+                if (m.ratings.isNotEmpty()) {
+                    Text(m.ratings.entries.joinToString("   ") { "${it.key} ${it.value}/5" },
+                        style = MaterialTheme.typography.bodyMedium)
+                }
+                if (m.notes.isNotBlank()) {
+                    Text(m.notes, style = MaterialTheme.typography.bodyMedium)
+                }
+            }
+        }
     }
 }
 

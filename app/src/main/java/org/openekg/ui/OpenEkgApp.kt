@@ -59,6 +59,7 @@ fun OpenEkgApp(vm: EcgViewModel, micGranted: Boolean, onRequestMic: () -> Unit) 
                             Screen.Live -> "OpenEKG"
                             Screen.Recordings -> "Recordings"
                             is Screen.Detail -> "Recording"
+                            is Screen.Annotate -> "Add details"
                             Screen.Settings -> "Settings"
                         }
                     )
@@ -80,6 +81,7 @@ fun OpenEkgApp(vm: EcgViewModel, micGranted: Boolean, onRequestMic: () -> Unit) 
                 Screen.Live -> LiveScreen(vm, micGranted, onRequestMic)
                 Screen.Recordings -> RecordingsScreen(vm)
                 is Screen.Detail -> DetailScreen(vm, screen.id)
+                is Screen.Annotate -> AnnotateScreen(vm, screen.id, screen.afterRecording)
                 Screen.Settings -> SettingsScreen(vm)
             }
         }

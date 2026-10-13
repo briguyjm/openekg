@@ -19,6 +19,7 @@ sealed interface Screen {
     data object Live : Screen
     data object Recordings : Screen
     data class Detail(val id: String) : Screen
+    data class Annotate(val id: String, val afterRecording: Boolean = false) : Screen
     data object Settings : Screen
 }
 
@@ -49,6 +50,7 @@ class EcgViewModel(app: Application) : AndroidViewModel(app) {
             engine.saved.collect { id ->
                 lastSaved = id
                 refreshRecordings()
+                if (_settings.value.questionnaireEnabled) navigate(Screen.Annotate(id, afterRecording = true))
             }
         }
     }
@@ -59,9 +61,10 @@ class EcgViewModel(app: Application) : AndroidViewModel(app) {
         syncEngine()
     }
 
-    fun back(): Boolean = when (screen) {
+    fun back(): Boolean = when (val s = screen) {
         Screen.Live -> false
         is Screen.Detail -> { navigate(Screen.Recordings); true }
+        is Screen.Annotate -> { navigate(if (s.afterRecording) Screen.Live else Screen.Detail(s.id)); true }
         else -> { navigate(Screen.Live); true }
     }
 
@@ -99,6 +102,8 @@ class EcgViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    suspend fun meta(id: String): RecordingMeta = withContext(Dispatchers.IO) { store.readMeta(id) }
+
     suspend fun load(id: String): Triple<RecordingMeta, FloatArray, FloatArray> = withContext(Dispatchers.IO) {
         val meta = store.readMeta(id)
         val (raw, filtered) = store.readSignals(id)
@@ -106,6 +111,21 @@ class EcgViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     suspend fun zip(id: String): File = withContext(Dispatchers.IO) { store.zip(id) }
+
+    /** Save tags/notes/questionnaire onto an existing recording's meta.json. */
+    fun saveAnnotations(id: String, tags: List<String>, notes: String, ratings: Map<String, Int>) {
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) {
+                val meta = store.readMeta(id).copy(tags = tags, notes = notes, ratings = ratings)
+                store.updateMeta(meta)
+            }
+            refreshRecordings()
+        }
+    }
+
+    /** All tags used across recordings, for suggestions in the editor. */
+    fun knownTags(): List<String> =
+        _recordings.value.flatMap { it.tags }.distinct().sorted()
 
     fun delete(id: String) {
         viewModelScope.launch {

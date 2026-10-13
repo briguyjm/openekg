@@ -39,6 +39,11 @@ data class RecordingMeta(
     val decoderLatencySec: Double,
     val appVersion: String,
     val device: String,
+    // User-editable annotations (added after the recording; see RecordingStore.updateMeta).
+    val tags: List<String> = emptyList(),
+    val notes: String = "",
+    /** Questionnaire answers: question label -> 1..5 rating. Skipped questions are absent. */
+    val ratings: Map<String, Int> = emptyMap(),
 ) {
     val durationSec: Double get() = sampleCount.toDouble() / sampleRate
 
@@ -76,6 +81,9 @@ data class RecordingMeta(
         })
         put("app_version", appVersion)
         put("device", device)
+        put("tags", JSONArray(tags))
+        put("notes", notes)
+        put("questionnaire", JSONObject().apply { ratings.forEach { (k, v) -> put(k, v) } })
     }
 
     companion object {
@@ -109,6 +117,11 @@ data class RecordingMeta(
                 decoderLatencySec = dec.getDouble("latency_s"),
                 appVersion = o.getString("app_version"),
                 device = o.getString("device"),
+                tags = o.optJSONArray("tags")?.let { a -> List(a.length()) { a.getString(it) } } ?: emptyList(),
+                notes = o.optString("notes", ""),
+                ratings = o.optJSONObject("questionnaire")?.let { q ->
+                    buildMap { q.keys().forEach { k -> put(k, q.getInt(k)) } }
+                } ?: emptyMap(),
             )
         }
     }
@@ -159,6 +172,11 @@ class RecordingStore(context: Context) {
         writeCsv(File(d, CSV), meta.sampleRate, raw, filtered)
         writeWfdb(d, meta, raw, filtered)
         File(d, META).writeText(meta.toJson().toString(2))
+    }
+
+    /** Rewrites only meta.json (annotations); the signal files are left untouched. */
+    fun updateMeta(meta: RecordingMeta) {
+        File(dir(meta.id), META).writeText(meta.toJson().toString(2))
     }
 
     fun delete(id: String) {

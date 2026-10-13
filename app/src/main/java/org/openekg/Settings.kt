@@ -2,6 +2,7 @@ package org.openekg
 
 import android.content.Context
 import androidx.core.content.edit
+import org.json.JSONArray
 import org.openekg.audio.MicSource
 import org.openekg.dsp.EcgFilterSpec
 
@@ -17,6 +18,9 @@ data class AppSettings(
     val leadOffPause: Boolean = true,
     val saveAudio: Boolean = true,
     val micSource: MicSource = MicSource.AUTO,
+    val questionnaireEnabled: Boolean = true,
+    /** 1..5 questions prompted after a recording; user-editable, custom items allowed. */
+    val questionnaireItems: List<String> = DEFAULT_QUESTIONS,
 ) {
     val filterSpec get() = EcgFilterSpec(highpassHz = 0.5, mainsHz = mainsHz, lowpassHz = lowpassHz)
 
@@ -25,6 +29,10 @@ data class AppSettings(
         carrierHz != o.carrierHz || hzPerMv != o.hzPerMv || invert != o.invert ||
             autoPolarity != o.autoPolarity ||
             micSource != o.micSource || mainsHz != o.mainsHz || lowpassHz != o.lowpassHz
+
+    companion object {
+        val DEFAULT_QUESTIONS = listOf("Stress", "Tiredness", "Activity", "Mood", "Caffeine")
+    }
 }
 
 class SettingsStore(context: Context) {
@@ -45,6 +53,11 @@ class SettingsStore(context: Context) {
             saveAudio = prefs.getBoolean("saveAudio", d.saveAudio),
             micSource = runCatching { MicSource.valueOf(prefs.getString("micSource", null)!!) }
                 .getOrDefault(d.micSource),
+            questionnaireEnabled = prefs.getBoolean("questionnaireEnabled", d.questionnaireEnabled),
+            questionnaireItems = runCatching {
+                val a = JSONArray(prefs.getString("questionnaireItems", null)!!)
+                List(a.length()) { a.getString(it) }
+            }.getOrDefault(d.questionnaireItems),
         )
     }
 
@@ -60,5 +73,7 @@ class SettingsStore(context: Context) {
         putBoolean("leadOffPause", s.leadOffPause)
         putBoolean("saveAudio", s.saveAudio)
         putString("micSource", s.micSource.name)
+        putBoolean("questionnaireEnabled", s.questionnaireEnabled)
+        putString("questionnaireItems", JSONArray(s.questionnaireItems).toString())
     }
 }
