@@ -147,6 +147,8 @@ class EcgEngine(
         var goodWindows = 0
         var offsetSum = 0.0
         var offsetN = 0
+        // (output-sample index at tick, quality code) — the interval since the previous tick
+        val qualityMarks = ArrayList<IntArray>()
     }
 
     private fun runCapture(cap: MicCapture, source: MicSource, s: AppSettings) {
@@ -183,6 +185,9 @@ class EcgEngine(
             }
             status.update { it.copy(recState = RecState.SAVING) }
             val raw = r.raw.toArray()
+            val marks = ArrayList(r.qualityMarks)
+            val windows = r.windows
+            val goodWindows = r.goodWindows
             scope.launch(Dispatchers.IO) {
                 val filtered = r.settings.filterSpec.applyOffline(raw, fsOut)
                 val peaks = QrsDetector.detect(filtered, fsOut)
@@ -195,12 +200,24 @@ class EcgEngine(
                     for (i in filtered.indices) filtered[i] = -filtered[i]
                     Log.i(TAG, "recording ${r.id}: auto-polarity flipped signal (R waves were inverted)")
                 }
+                // Signal-quality timeline: a usable mask over good/fair samples so heart rate ignores
+                // lead-off and motion segments, plus a per-window code series saved for inspection.
+                val perSample = perSampleQuality(marks, raw.size)
+                val keep = BooleanArray(raw.size) { perSample[it] >= SignalQuality.FAIR.ordinal }
+                val hr = QrsDetector.heartRate(peaks, fsOut, keep) ?: QrsDetector.heartRate(peaks, fsOut)
+                val goodFraction = if (windows > 0) goodWindows.toDouble() / windows else 0.0
+                val usableBeats = peaks.count { it in keep.indices && keep[it] }
+                val reliable = hr != null && goodFraction >= 0.5 && usableBeats >= 5
+                if (!reliable) {
+                    Log.i(TAG, "recording ${r.id}: quality low (good ${(goodFraction * 100).toInt()}%, " +
+                        "$usableBeats usable beats) — heart rate flagged unreliable")
+                }
                 val meta = RecordingMeta(
                     id = r.id,
                     startedAtMillis = r.startedAt,
                     sampleRate = fsOut,
                     sampleCount = raw.size,
-                    heartRateBpm = QrsDetector.heartRate(peaks, fsOut),
+                    heartRateBpm = hr,
                     rPeaks = peaks,
                     carrierHz = r.settings.carrierHz,
                     carrierOffsetHz = if (r.offsetN > 0) r.offsetSum / r.offsetN else null,
@@ -208,7 +225,10 @@ class EcgEngine(
                     inverted = inverted,
                     filters = r.settings.filterSpec.describe(),
                     micSource = r.source.label,
-                    goodSignalFraction = if (r.windows > 0) r.goodWindows.toDouble() / r.windows else 0.0,
+                    goodSignalFraction = goodFraction,
+                    heartRateReliable = reliable,
+                    qualityCodes = downsampleQuality(perSample, (fsOut * QUALITY_WINDOW_SEC).roundToInt()),
+                    qualityWindowSec = QUALITY_WINDOW_SEC,
                     hasAudio = r.wav != null,
                     audioSampleRate = cap.sampleRate,
                     decoderLatencySec = r.latency,
@@ -292,6 +312,7 @@ class EcgEngine(
                     goodRun = if (st.quality == SignalQuality.GOOD) goodRun + 1 else 0
                     rec?.let { r ->
                         r.windows++
+                        r.qualityMarks.add(intArrayOf(r.raw.size, st.quality.ordinal))
                         if (st.quality == SignalQuality.GOOD) {
                             r.goodWindows++
                             r.offsetSum += st.meanOffsetHz; r.offsetN++
@@ -333,8 +354,37 @@ class EcgEngine(
         }
     }
 
+    /** Expand (sample-index, code) ticks into a per-sample quality code, labelling each interval. */
+    private fun perSampleQuality(marks: List<IntArray>, n: Int): IntArray {
+        val codes = IntArray(n) { SignalQuality.GOOD.ordinal }
+        if (marks.isEmpty()) return codes
+        var prev = 0
+        for (mk in marks) {
+            val end = mk[0].coerceIn(prev, n)
+            for (i in prev until end) codes[i] = mk[1]
+            prev = end
+        }
+        val last = marks.last()[1]
+        for (i in prev until n) codes[i] = last
+        return codes
+    }
+
+    /** Downsample per-sample codes to windows, keeping the worst (lowest) code in each window. */
+    private fun downsampleQuality(perSample: IntArray, win: Int): IntArray {
+        if (win < 1 || perSample.isEmpty()) return IntArray(0)
+        val nWin = (perSample.size + win - 1) / win
+        return IntArray(nWin) { w ->
+            var worst = SignalQuality.GOOD.ordinal
+            for (i in w * win until minOf(perSample.size, (w + 1) * win)) {
+                if (perSample[i] < worst) worst = perSample[i]
+            }
+            worst
+        }
+    }
+
     companion object {
         const val TAG = "OpenEKG"
+        const val QUALITY_WINDOW_SEC = 0.25
     }
 }
 

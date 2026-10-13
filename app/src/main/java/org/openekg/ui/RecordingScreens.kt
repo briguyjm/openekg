@@ -48,6 +48,7 @@ import org.openekg.ui.theme.LocalEcgColors
 import java.text.DateFormat
 import java.util.Date
 import java.util.Locale
+import kotlin.math.roundToInt
 
 @Composable
 fun RecordingsScreen(vm: EcgViewModel) {
@@ -68,9 +69,11 @@ fun RecordingsScreen(vm: EcgViewModel) {
                     Column(Modifier.weight(1f)) {
                         Text(formatWhen(m.startedAtMillis), style = MaterialTheme.typography.titleMedium)
                         Text(
-                            "${m.durationSec.toInt()} s · signal ${(m.goodSignalFraction * 100).toInt()}% good",
+                            "${m.durationSec.toInt()} s · signal ${(m.goodSignalFraction * 100).toInt()}% good" +
+                                if (!m.heartRateReliable) " · ⚠ low quality" else "",
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = if (m.heartRateReliable) MaterialTheme.colorScheme.onSurfaceVariant
+                                else MaterialTheme.colorScheme.error,
                         )
                     }
                     Text(
@@ -125,10 +128,19 @@ fun DetailScreen(vm: EcgViewModel, id: String) {
                 Text(formatWhen(m.startedAtMillis), style = MaterialTheme.typography.titleLarge)
                 Text(
                     buildString {
-                        append(m.heartRateBpm?.let { "${it.toInt()} bpm average" } ?: "Heart rate not determined")
+                        append(m.heartRateBpm?.let { "${it.toInt()} bpm${if (!m.heartRateReliable) " (approx.)" else " average"}" }
+                            ?: "Heart rate not determined")
                         append(" · ${m.rPeaks.size} beats · ${"%.1f".format(Locale.US, m.durationSec)} s")
                     },
                 )
+                if (!m.heartRateReliable) {
+                    Text(
+                        "⚠ Signal was weak or interrupted (${(m.goodSignalFraction * 100).toInt()}% good). " +
+                            "Shaded spans below are unreliable; heart rate is approximate.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
                 Text(
                     "Lead I · 25 mm/s · 10 mm/mV · ${if (showRaw) "raw (demodulated only)" else m.filters}",
                     style = MaterialTheme.typography.bodySmall,
@@ -147,7 +159,12 @@ fun DetailScreen(vm: EcgViewModel, id: String) {
             Column {
                 Text("${row * rowSeconds} s", style = MaterialTheme.typography.labelSmall, fontFamily = FontFamily.Monospace)
                 Canvas(Modifier.fillMaxWidth().height(150.dp).clip(RoundedCornerShape(6.dp))) {
-                    drawEcg(signal, from, to, fs, rowSeconds.toFloat(), colors, baselineMv = baseline, peaks = m.rPeaks)
+                    drawEcg(
+                        signal, from, to, fs, rowSeconds.toFloat(), colors,
+                        baselineMv = baseline, peaks = m.rPeaks,
+                        quality = m.qualityCodes.takeIf { it.isNotEmpty() },
+                        qualityWindowSamples = (m.qualityWindowSec * fs).roundToInt(),
+                    )
                 }
             }
         }

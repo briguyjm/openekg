@@ -7,6 +7,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
@@ -35,6 +36,8 @@ fun DrawScope.drawEcg(
     baselineMv: Float = 0f,
     baselineFrac: Float = 0.6f,
     peaks: IntArray? = null,
+    quality: IntArray? = null,
+    qualityWindowSamples: Int = 0,
 ) {
     val pxPerMm = size.width / (secondsAcross * MM_PER_SEC)
     val pxPerMv = pxPerMm * MM_PER_MV
@@ -53,6 +56,22 @@ fun DrawScope.drawEcg(
     while (gx <= size.width) { drawLine(colors.major, Offset(gx, 0f), Offset(gx, size.height), 1.5f); gx += major }
     var gy = y0 % major
     while (gy <= size.height) { drawLine(colors.major, Offset(0f, gy), Offset(size.width, gy), 1.5f); gy += major }
+
+    // Shade stretches where the signal was weak (fair) or absent (none) behind the trace.
+    if (quality != null && qualityWindowSamples > 0) {
+        var i = from
+        while (i < to) {
+            val w = i / qualityWindowSamples
+            val code = if (w < quality.size) quality[w] else 2
+            val end = minOf(to, (w + 1) * qualityWindowSamples)
+            if (code < 2) {
+                val px0 = (i - from) * pxPerSample
+                val col = if (code <= 0) colors.none else colors.fair
+                drawRect(col.copy(alpha = 0.18f), Offset(px0, 0f), Size((end - i) * pxPerSample, size.height))
+            }
+            i = end
+        }
+    }
 
     if (to - from < 2) return
     val path = Path()

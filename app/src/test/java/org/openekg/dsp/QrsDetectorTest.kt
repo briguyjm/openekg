@@ -45,4 +45,29 @@ class QrsDetectorTest {
         val x = ecg(1.0, sign = -1.0)
         assertFalse(QrsDetector.isInverted(x, QrsDetector.detect(x, fs), fs))
     }
+
+    @Test fun robustHeartRateIgnoresBadSegment() {
+        // Construct beats directly: 12 real beats at 72 bpm over the first 10 s, then a 10 s run of
+        // dense artefact beats (~170 bpm) that are marked unusable. The artefact beats outnumber the
+        // real ones, so the naive median lands near the artefact rate; the mask-aware estimate must
+        // drop them (and the RR interval that bridges the gap) and recover 72.
+        val n = 20 * fs
+        val keep = BooleanArray(n) { it < 10 * fs }
+        val peaks = ArrayList<Int>()
+        var p = 0
+        while (p < 10 * fs) { peaks.add(p); p += (60.0 / 72 * fs).toInt() }   // real, 0..10 s
+        p = 10 * fs
+        while (p < n) { peaks.add(p); p += (0.35 * fs).toInt() }               // artefact, 10..20 s
+        val arr = peaks.toIntArray()
+        val naive = QrsDetector.heartRate(arr, fs)!!
+        val robust = QrsDetector.heartRate(arr, fs, keep)!!
+        assertTrue("artefact majority should pull the naive estimate above 72 (got $naive)", naive > 85)
+        assertEquals("robust estimate should recover 72 bpm", 72.0, robust, 3.0)
+    }
+
+    @Test fun robustHeartRateNullWhenNoGoodBeats() {
+        val x = ecg(20.0, bpm = 72.0)
+        val keep = BooleanArray(x.size) { false }
+        assertEquals(null, QrsDetector.heartRate(QrsDetector.detect(x, fs), fs, keep))
+    }
 }

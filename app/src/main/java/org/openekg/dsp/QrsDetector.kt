@@ -102,4 +102,26 @@ object QrsDetector {
         val median = rr.sorted()[rr.size / 2]
         return 60.0 / median
     }
+
+    /**
+     * Heart rate using only beats whose R-peak lands on a usable sample ([keep] true), so motion
+     * or lead-off segments don't inject false beats. RR intervals spanning an excluded gap are
+     * dropped before the median, making the estimate robust to bad stretches.
+     */
+    fun heartRate(peaks: IntArray, fs: Int, keep: BooleanArray): Double? {
+        val good = peaks.filter { it in keep.indices && keep[it] }.toIntArray()
+        if (good.size < 3) return null
+        // keep only RR intervals with no excluded sample between the two beats
+        val rr = ArrayList<Double>()
+        for (i in 1 until good.size) {
+            val a = good[i - 1]; val b = good[i]
+            var clean = true
+            var j = a
+            while (j <= b) { if (!keep[j]) { clean = false; break }; j++ }
+            if (clean) rr.add((b - a).toDouble() / fs)
+        }
+        val filt = rr.filter { it in 0.25..2.5 }.sorted()
+        if (filt.size < 2) return null
+        return 60.0 / filt[filt.size / 2]
+    }
 }

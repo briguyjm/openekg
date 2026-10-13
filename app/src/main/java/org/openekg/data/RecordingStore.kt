@@ -30,6 +30,10 @@ data class RecordingMeta(
     val filters: String,
     val micSource: String,
     val goodSignalFraction: Double,
+    val heartRateReliable: Boolean,
+    /** Signal quality per [qualityWindowSec] window over the whole recording: 0 none, 1 fair, 2 good. */
+    val qualityCodes: IntArray,
+    val qualityWindowSec: Double,
     val hasAudio: Boolean,
     val audioSampleRate: Int,
     val decoderLatencySec: Double,
@@ -49,9 +53,15 @@ data class RecordingMeta(
         put("lead", "I")
         put("units", "mV")
         put("heart_rate_bpm", heartRateBpm ?: JSONObject.NULL)
+        put("heart_rate_reliable", heartRateReliable)
         put("r_peaks_samples", JSONArray(rPeaks.toList()))
         put("filters_applied_to_filtered_signal", filters)
         put("signal_quality_good_fraction", goodSignalFraction)
+        put("signal_quality", JSONObject().apply {
+            put("window_s", qualityWindowSec)
+            put("legend", "0=none, 1=fair, 2=good")
+            put("codes", JSONArray(qualityCodes.toList()))
+        })
         put("decoder", JSONObject().apply {
             put("carrier_hz", carrierHz)
             put("carrier_offset_hz", carrierOffsetHz ?: JSONObject.NULL)
@@ -75,6 +85,8 @@ data class RecordingMeta(
             val dec = o.getJSONObject("decoder")
             val audio = o.getJSONObject("audio")
             val peaks = o.getJSONArray("r_peaks_samples")
+            val quality = o.optJSONObject("signal_quality")
+            val codes = quality?.optJSONArray("codes")
             return RecordingMeta(
                 id = o.getString("id"),
                 startedAtMillis = o.getLong("started_at_epoch_ms"),
@@ -89,6 +101,9 @@ data class RecordingMeta(
                 filters = o.getString("filters_applied_to_filtered_signal"),
                 micSource = audio.getString("mic_source"),
                 goodSignalFraction = o.getDouble("signal_quality_good_fraction"),
+                heartRateReliable = o.optBoolean("heart_rate_reliable", true),
+                qualityCodes = if (codes != null) IntArray(codes.length()) { codes.getInt(it) } else IntArray(0),
+                qualityWindowSec = quality?.optDouble("window_s", 0.25) ?: 0.25,
                 hasAudio = !audio.isNull("file"),
                 audioSampleRate = audio.getInt("sample_rate_hz"),
                 decoderLatencySec = dec.getDouble("latency_s"),
