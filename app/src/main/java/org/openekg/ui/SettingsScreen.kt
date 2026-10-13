@@ -67,16 +67,27 @@ fun SettingsScreen(vm: EcgViewModel) {
 
         HorizontalDivider()
         Section("Decoder")
-        SwitchRow("Auto-detect polarity", s.autoPolarity) { v -> set { it.copy(autoPolarity = v) } }
-        if (s.autoPolarity) {
-            Text(
-                "Flips the signal so R waves point up, regardless of how the device is held.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        } else {
-            SwitchRow("Invert polarity", s.invert) { v -> set { it.copy(invert = v) } }
+        Text("Polarity", style = MaterialTheme.typography.bodyMedium)
+        val polAuto = "Auto (R up)"
+        val polAsRecorded = "As recorded"
+        val polInverted = "Inverted"
+        val polSel = when {
+            s.autoPolarity -> polAuto
+            s.invert -> polInverted
+            else -> polAsRecorded
         }
+        Chips(listOf(polAuto, polAsRecorded, polInverted), polSel, { it }) { v ->
+            set { it.copy(autoPolarity = v == polAuto, invert = v == polInverted) }
+        }
+        Text(
+            when (polSel) {
+                polAuto -> "Flips the signal so R waves point up, however you hold the device."
+                polAsRecorded -> "Keeps the orientation as recorded, like the Kardia app; flipping the device flips the trace."
+                else -> "Always inverts the demodulated signal."
+            },
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
         Text("Microphone source", style = MaterialTheme.typography.bodyMedium)
         Column {
             MicSource.entries.forEach { src ->
