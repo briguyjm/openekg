@@ -20,6 +20,7 @@ sealed interface Screen {
     data object Recordings : Screen
     data class Detail(val id: String) : Screen
     data class Annotate(val id: String, val afterRecording: Boolean = false) : Screen
+    data object Insights : Screen
     data object Settings : Screen
 }
 
@@ -57,7 +58,7 @@ class EcgViewModel(app: Application) : AndroidViewModel(app) {
 
     fun navigate(to: Screen) {
         screen = to
-        if (to == Screen.Recordings) refreshRecordings()
+        if (to == Screen.Recordings || to == Screen.Insights) refreshRecordings()
         syncEngine()
     }
 

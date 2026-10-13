@@ -60,6 +60,7 @@ fun OpenEkgApp(vm: EcgViewModel, micGranted: Boolean, onRequestMic: () -> Unit) 
                             Screen.Recordings -> "Recordings"
                             is Screen.Detail -> "Recording"
                             is Screen.Annotate -> "Add details"
+                            Screen.Insights -> "Insights"
                             Screen.Settings -> "Settings"
                         }
                     )
@@ -70,7 +71,11 @@ fun OpenEkgApp(vm: EcgViewModel, micGranted: Boolean, onRequestMic: () -> Unit) 
                 actions = {
                     if (screen == Screen.Live) {
                         TextButton(onClick = { vm.navigate(Screen.Recordings) }) { Text("Recordings") }
+                        TextButton(onClick = { vm.navigate(Screen.Insights) }) { Text("Insights") }
                         TextButton(onClick = { vm.navigate(Screen.Settings) }) { Text("Settings") }
+                    }
+                    if (screen == Screen.Recordings) {
+                        TextButton(onClick = { vm.navigate(Screen.Insights) }) { Text("Insights") }
                     }
                 },
             )
@@ -82,6 +87,7 @@ fun OpenEkgApp(vm: EcgViewModel, micGranted: Boolean, onRequestMic: () -> Unit) 
                 Screen.Recordings -> RecordingsScreen(vm)
                 is Screen.Detail -> DetailScreen(vm, screen.id)
                 is Screen.Annotate -> AnnotateScreen(vm, screen.id, screen.afterRecording)
+                Screen.Insights -> InsightsScreen(vm)
                 Screen.Settings -> SettingsScreen(vm)
             }
         }
