@@ -95,13 +95,54 @@ def hr(peaks, fs=FS):
     return 60 / np.median(rr) if len(rr) else float("nan")
 
 
+def calibrate(openekg_csv, kardia_csv):
+    """Is 200 Hz/mV right? R-peak height depends heavily on the low-pass cutoff, so compare
+    OpenEKG's RAW signal to Kardia at a matched bandwidth: sweep low-pass cutoffs over the raw
+    beat, pick the one whose shape best matches Kardia, and report the amplitude ratio there."""
+    from scipy.signal import butter, filtfilt
+    raw = load(openekg_csv, prefer_filtered=False)   # ecg_raw_mV (first data column)
+    ka = load(kardia_csv, prefer_filtered=False)
+    _, mk = median_beat(ka, detect_r(ka))
+    mk = orient_up(mk)
+    pk = detect_r(raw)
+    ka_amp = mk.max() - np.median(mk)
+    print("Kardia R-peak amplitude: %.3f mV" % ka_amp)
+    print("cutoff    OpenEKG-raw R    shape r")
+    best = None
+    for fc in [None, 15, 18, 20, 22, 25, 30, 40]:
+        s = raw if fc is None else filtfilt(*butter(4, fc / (FS / 2), "low"), raw)
+        _, mo = median_beat(s, pk)
+        mo = orient_up(mo)
+        lag = np.argmax(np.correlate(mo - mo.mean(), mk - mk.mean(), "full")) - (len(mk) - 1)
+        r = np.corrcoef(mo, np.roll(mk, lag))[0, 1]
+        oe_amp = mo.max() - np.median(mo)
+        print("  %-7s   %.3f mV        %.3f" % ("raw" if fc is None else "%d Hz" % fc, oe_amp, r))
+        if best is None or r > best[1]:
+            best = (fc, r, oe_amp)
+    ratio = best[2] / ka_amp
+    print("\nBest shape match at %s low-pass (r=%.3f): OpenEKG %.3f mV vs Kardia %.3f mV -> ratio %.2f"
+          % ("raw" if best[0] is None else "%d Hz" % best[0], best[1], best[2], ka_amp, ratio))
+    verdict = ("200 Hz/mV looks correct (amplitudes agree at matched bandwidth)"
+               if abs(ratio - 1) < 0.07 else
+               "amplitudes differ at matched bandwidth; consider deviation ~%.0f Hz/mV"
+               % (200 * ratio))
+    print("Verdict:", verdict)
+    return 0
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("openekg_csv")
     ap.add_argument("kardia_csv")
     ap.add_argument("--out", default="compare/overlay.png")
+    ap.add_argument("--calibrate", action="store_true",
+                    help="match Kardia's filter bandwidth and compare absolute mV (R-peak "
+                         "amplitude is filter-sensitive, so this is the fair calibration test)")
     args = ap.parse_args(argv)
+
+    if args.calibrate:
+        return calibrate(args.openekg_csv, args.kardia_csv)
 
     oe = load(args.openekg_csv, prefer_filtered=True)
     ka = load(args.kardia_csv, prefer_filtered=False)
