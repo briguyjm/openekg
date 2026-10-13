@@ -112,6 +112,13 @@ class EcgViewModel(app: Application) : AndroidViewModel(app) {
 
     suspend fun zip(id: String): File = withContext(Dispatchers.IO) { store.zip(id) }
 
+    suspend fun pdf(id: String): File = withContext(Dispatchers.IO) {
+        val meta = store.readMeta(id)
+        val (_, filtered) = store.readSignals(id)
+        org.openekg.data.PdfReport.build(getApplication(), meta, filtered,
+            File(getApplication<Application>().cacheDir, "share"))
+    }
+
     /** Save tags/notes/questionnaire onto an existing recording's meta.json. */
     fun saveAnnotations(id: String, tags: List<String>, notes: String, ratings: Map<String, Int>) {
         viewModelScope.launch {

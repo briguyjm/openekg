@@ -46,6 +46,7 @@ import org.openekg.EcgViewModel
 import org.openekg.Screen
 import org.openekg.data.RecordingMeta
 import org.openekg.ui.theme.LocalEcgColors
+import java.io.File
 import java.text.DateFormat
 import java.util.Date
 import java.util.Locale
@@ -177,20 +178,22 @@ fun DetailScreen(vm: EcgViewModel, id: String) {
                         onClick = {
                             scope.launch {
                                 val zip = vm.zip(id)
-                                val uri = FileProvider.getUriForFile(context, "${context.packageName}.files", zip)
-                                val send = Intent(Intent.ACTION_SEND).apply {
-                                    type = "application/zip"
-                                    putExtra(Intent.EXTRA_STREAM, uri)
-                                    putExtra(Intent.EXTRA_SUBJECT, "ECG ${formatWhen(m.startedAtMillis)}")
-                                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                                }
-                                context.startActivity(Intent.createChooser(send, "Export recording"))
+                                shareFile(context, zip, "application/zip", "ECG ${formatWhen(m.startedAtMillis)}", "Export data")
                             }
                         },
                         modifier = Modifier.weight(1f),
-                    ) { Text("Export (CSV, WFDB, WAV)") }
-                    OutlinedButton(onClick = { confirmDelete = true }) { Text("Delete") }
+                    ) { Text("Export data") }
+                    Button(
+                        onClick = {
+                            scope.launch {
+                                val pdf = vm.pdf(id)
+                                shareFile(context, pdf, "application/pdf", "ECG report ${formatWhen(m.startedAtMillis)}", "Share / print report")
+                            }
+                        },
+                        modifier = Modifier.weight(1f),
+                    ) { Text("PDF report") }
                 }
+                OutlinedButton(onClick = { confirmDelete = true }) { Text("Delete") }
                 Text(
                     buildString {
                         append("Signal good ${(m.goodSignalFraction * 100).toInt()}% of the time")
@@ -253,3 +256,14 @@ private fun median(x: FloatArray, from: Int, to: Int): Float {
 
 fun formatWhen(ms: Long): String =
     DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(ms))
+
+private fun shareFile(context: android.content.Context, file: File, mime: String, subject: String, chooser: String) {
+    val uri = FileProvider.getUriForFile(context, "${context.packageName}.files", file)
+    val send = Intent(Intent.ACTION_SEND).apply {
+        type = mime
+        putExtra(Intent.EXTRA_STREAM, uri)
+        putExtra(Intent.EXTRA_SUBJECT, subject)
+        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    }
+    context.startActivity(Intent.createChooser(send, chooser))
+}
