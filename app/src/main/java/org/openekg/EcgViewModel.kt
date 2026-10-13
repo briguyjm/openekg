@@ -134,6 +134,8 @@ class EcgViewModel(app: Application) : AndroidViewModel(app) {
     fun knownTags(): List<String> =
         _recordings.value.flatMap { it.tags }.distinct().sorted()
 
+    suspend fun bulkExport(ids: List<String>): File = withContext(Dispatchers.IO) { store.bulkExport(ids) }
+
     fun delete(id: String) {
         viewModelScope.launch {
             withContext(Dispatchers.IO) { store.delete(id) }

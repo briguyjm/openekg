@@ -2,16 +2,20 @@ package org.openekg.ui
 
 import android.content.Intent
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -19,6 +23,8 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
@@ -29,6 +35,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -52,41 +59,88 @@ import java.util.Date
 import java.util.Locale
 import kotlin.math.roundToInt
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun RecordingsScreen(vm: EcgViewModel) {
     val list by vm.recordings.collectAsState()
+    val selected = remember { mutableStateListOf<String>() }
+    val selecting = selected.isNotEmpty()
+    val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+
     if (list.isEmpty()) {
         Box(Modifier.fillMaxSize().padding(32.dp), contentAlignment = Alignment.Center) {
             Text("No recordings yet.", color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         return
     }
-    LazyColumn(
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        items(list, key = { it.id }) { m ->
-            Card(Modifier.fillMaxWidth().clickable { vm.navigate(Screen.Detail(m.id)) }) {
-                Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text(formatWhen(m.startedAtMillis), style = MaterialTheme.typography.titleMedium)
+    Column(Modifier.fillMaxSize()) {
+        if (selecting) {
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text("${selected.size} selected", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                TextButton(onClick = { selected.clear(); selected.addAll(list.map { it.id }) }) { Text("All") }
+                TextButton(onClick = { selected.clear() }) { Text("Cancel") }
+                Button(onClick = {
+                    val ids = selected.toList()
+                    scope.launch {
+                        val zip = vm.bulkExport(ids)
+                        shareFile(context, zip, "application/zip", "OpenEKG export (${ids.size})", "Export recordings")
+                        selected.clear()
+                    }
+                }) { Text("Export") }
+            }
+        }
+        LazyColumn(
+            contentPadding = PaddingValues(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            items(list, key = { it.id }) { m ->
+                val isSel = m.id in selected
+                Card(
+                    Modifier.fillMaxWidth().combinedClickable(
+                        onClick = { if (selecting) toggle(selected, m.id) else vm.navigate(Screen.Detail(m.id)) },
+                        onLongClick = { toggle(selected, m.id) },
+                    ),
+                    colors = if (isSel) CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)
+                        else CardDefaults.cardColors(),
+                ) {
+                    Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                        if (selecting) {
+                            Checkbox(checked = isSel, onCheckedChange = { toggle(selected, m.id) })
+                            Spacer(Modifier.width(8.dp))
+                        }
+                        Column(Modifier.weight(1f)) {
+                            Text(formatWhen(m.startedAtMillis), style = MaterialTheme.typography.titleMedium)
+                            Text(
+                                "${m.durationSec.toInt()} s · signal ${(m.goodSignalFraction * 100).toInt()}% good" +
+                                    if (!m.heartRateReliable) " · ⚠ low quality" else "",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = if (m.heartRateReliable) MaterialTheme.colorScheme.onSurfaceVariant
+                                    else MaterialTheme.colorScheme.error,
+                            )
+                            if (m.tags.isNotEmpty()) {
+                                Text(m.tags.joinToString(" · "), style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.primary)
+                            }
+                        }
                         Text(
-                            "${m.durationSec.toInt()} s · signal ${(m.goodSignalFraction * 100).toInt()}% good" +
-                                if (!m.heartRateReliable) " · ⚠ low quality" else "",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = if (m.heartRateReliable) MaterialTheme.colorScheme.onSurfaceVariant
-                                else MaterialTheme.colorScheme.error,
+                            m.heartRateBpm?.let { "${it.toInt()} bpm" } ?: "-- bpm",
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.SemiBold,
                         )
                     }
-                    Text(
-                        m.heartRateBpm?.let { "${it.toInt()} bpm" } ?: "-- bpm",
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.SemiBold,
-                    )
                 }
             }
         }
     }
+}
+
+private fun toggle(set: androidx.compose.runtime.snapshots.SnapshotStateList<String>, id: String) {
+    if (id in set) set.remove(id) else set.add(id)
 }
 
 private class Loaded(val meta: RecordingMeta, val raw: FloatArray, val filtered: FloatArray)

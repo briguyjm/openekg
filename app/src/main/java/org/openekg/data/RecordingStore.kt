@@ -196,6 +196,43 @@ class RecordingStore(context: Context) {
         return zip
     }
 
+    /** Zips several recordings together with a summary.csv index, for bulk export. */
+    fun bulkExport(ids: List<String>): File {
+        shareDir.mkdirs()
+        val zip = File(shareDir, "openekg-export-${ids.size}.zip")
+        val metas = ids.mapNotNull { runCatching { readMeta(it) }.getOrNull() }
+        ZipOutputStream(FileOutputStream(zip)).use { zos ->
+            zos.putNextEntry(ZipEntry("summary.csv"))
+            zos.write(summaryCsv(metas).toByteArray())
+            zos.closeEntry()
+            metas.forEach { m ->
+                dir(m.id).listFiles().orEmpty().sortedBy { it.name }.forEach { f ->
+                    zos.putNextEntry(ZipEntry("${m.id}/${f.name}"))
+                    FileInputStream(f).use { it.copyTo(zos) }
+                    zos.closeEntry()
+                }
+            }
+        }
+        return zip
+    }
+
+    fun summaryCsv(metas: List<RecordingMeta>): String {
+        fun esc(s: String) = if (s.any { it == ',' || it == '"' || it == '\n' }) "\"${s.replace("\"", "\"\"")}\"" else s
+        val sb = StringBuilder("id,started_at,heart_rate_bpm,reliable,duration_s,good_fraction,tags,ratings,notes\n")
+        metas.sortedBy { it.startedAtMillis }.forEach { m ->
+            sb.append(m.id).append(',')
+                .append(RecordingMeta.isoFormat().format(Date(m.startedAtMillis))).append(',')
+                .append(m.heartRateBpm?.let { "%.1f".format(Locale.US, it) } ?: "").append(',')
+                .append(m.heartRateReliable).append(',')
+                .append("%.1f".format(Locale.US, m.durationSec)).append(',')
+                .append("%.2f".format(Locale.US, m.goodSignalFraction)).append(',')
+                .append(esc(m.tags.joinToString(";"))).append(',')
+                .append(esc(m.ratings.entries.joinToString(";") { "${it.key}=${it.value}" })).append(',')
+                .append(esc(m.notes)).append('\n')
+        }
+        return sb.toString()
+    }
+
     private fun writeCsv(file: File, fs: Int, raw: FloatArray, filtered: FloatArray) {
         file.bufferedWriter().use { w ->
             w.write("time_s,ecg_raw_mV,ecg_filtered_mV\n")
