@@ -99,8 +99,8 @@ object PdfReport {
 
         val minor = Paint().apply { color = Color.rgb(246, 211, 207); strokeWidth = 0.4f }
         val major = Paint().apply { color = Color.rgb(232, 163, 156); strokeWidth = 0.9f }
-        val weak = Paint().apply { color = Color.argb(40, 249, 168, 37) }
-        val none = Paint().apply { color = Color.argb(40, 150, 150, 150) }
+        val weak = Paint().apply { color = Color.argb(70, 249, 168, 37) }
+        val none = Paint().apply { color = Color.argb(70, 120, 120, 120) }
         val trace = Paint().apply { color = Color.BLACK; strokeWidth = 1.1f; isAntiAlias = true; style = Paint.Style.STROKE }
         val mark = Paint().apply { color = Color.rgb(198, 40, 40); strokeWidth = 1f }
         val lab = Paint().apply { color = Color.GRAY; textSize = 7f }
@@ -139,7 +139,10 @@ object PdfReport {
             val px = left + (p - from) * pxPerSample
             c.drawLine(px, top, px, top + pxPerMm * 2.5f, mark)
         } }
-        c.drawText(rowLabel, left + 1, top + 8, lab)
+        // Row time label with a small paper-coloured backdrop so it clears the grid and trace.
+        val labW = lab.measureText(rowLabel)
+        c.drawRect(left + 2, top + 2, left + 6 + labW, top + 13, Paint().apply { color = Color.rgb(255, 247, 246) })
+        c.drawText(rowLabel, left + 4, top + 11, lab)
     }
 
     private fun annotations(c: android.graphics.Canvas, m: RecordingMeta, top: Float): Float {
