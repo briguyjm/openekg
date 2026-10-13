@@ -21,6 +21,38 @@ PT_PER_MM = 72.0 / 25.4          # 2.8346
 OUT_FS = 300                      # resample to match OpenEKG
 
 
+def measure_grid(page):
+    """Return measured points-per-mm from the lavender ECG grid, or None if not found.
+
+    The grid's small square is 1 mm; measuring it avoids assuming the PDF uses an unscaled
+    72 pt/inch (this report is scaled ~2%, which matters for absolute mV).
+    """
+    import numpy as np
+    xs, ys = [], []
+    for d in page.get_drawings():
+        c = d.get("color")
+        if d["type"] != "s" or not c:
+            continue
+        if not (abs(c[0] - 0.82) < 0.05 and abs(c[1] - 0.82) < 0.05 and abs(c[2] - 0.96) < 0.05):
+            continue
+        for it in d["items"]:
+            if it[0] != "l":
+                continue
+            x0, y0, x1, y1 = it[1].x, it[1].y, it[2].x, it[2].y
+            if abs(x1 - x0) < 0.5 and abs(y1 - y0) > 3:
+                xs.append((x0 + x1) / 2)
+            elif abs(y1 - y0) < 0.5 and abs(x1 - x0) > 3:
+                ys.append((y0 + y1) / 2)
+    sq = []
+    for vals in (xs, ys):
+        v = np.array(sorted(set(round(x, 2) for x in vals)))
+        if len(v) < 5:
+            continue
+        dv = np.diff(v)
+        sq.extend(dv[(dv > 0.5) & (dv < 6)])      # small (1 mm) squares only
+    return float(np.median(sq)) if len(sq) >= 10 else None
+
+
 def trace_strokes(page, width=0.45, tol=0.05, break_gap=3.0, min_xspan=250.0):
     """Reconstruct ordered polylines from the black trace.
 
@@ -60,8 +92,12 @@ def digitize(pdf_path, mm_per_s=25.0, mm_per_mv=10.0, out_fs=OUT_FS, verbose=Tru
     if len(strokes) < 1:
         raise SystemExit("No row-length trace strokes found; is this a single-recording report?")
     strokes.sort(key=lambda s: np.median(s[:, 1]))     # top row (smallest y) first
-    px_per_s = mm_per_s * PT_PER_MM
-    px_per_mv = mm_per_mv * PT_PER_MM
+    pt_per_mm = measure_grid(best) or PT_PER_MM
+    px_per_s = mm_per_s * pt_per_mm
+    px_per_mv = mm_per_mv * pt_per_mm
+    if verbose:
+        print("grid: %.3f pt/mm (%s)" % (pt_per_mm,
+              "measured" if measure_grid(best) else "assumed 72 pt/in"))
     x0 = min(s[:, 0].min() for s in strokes)
     x1 = max(s[:, 0].max() for s in strokes)
     row_seconds = (x1 - x0) / px_per_s
