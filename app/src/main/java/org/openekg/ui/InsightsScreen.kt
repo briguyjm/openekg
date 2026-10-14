@@ -238,7 +238,7 @@ fun InsightsScreen(vm: EcgViewModel) {
             qs.forEach { q -> QuestionnaireCard(q) }
         }
 
-        VitalsSection(measures, profile.imperial)
+        VitalsSection(measures, profile.imperial, profile.labMetric)
 
         Text("Insights are for personal interest only and are not a medical assessment.",
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -246,29 +246,33 @@ fun InsightsScreen(vm: EcgViewModel) {
 }
 
 @Composable
-private fun VitalsSection(measures: List<Measurement>, imperial: Boolean) {
+private fun VitalsSection(measures: List<Measurement>, imperial: Boolean, labMetric: Boolean) {
     if (measures.isEmpty()) return
     val heights = measures.filter { it.type == MeasureType.HEIGHT }.sortedBy { it.timeMs }
     fun heightAt(t: Long) = heights.lastOrNull { it.timeMs <= t }?.value ?: heights.firstOrNull()?.value
     fun seriesOf(type: MeasureType, conv: (Double) -> Double = { it }) =
         measures.filter { it.type == type }.sortedBy { it.timeMs }.map { it.timeMs to conv(it.value) }
+    val cholF: (Double) -> Double = { if (labMetric) it / 38.67 else it }
+    val trigF: (Double) -> Double = { if (labMetric) it / 88.57 else it }
+    val gluF: (Double) -> Double = { if (labMetric) it / 18.0 else it }
+    val lu = if (labMetric) "mmol/L" else "mg/dL"
     val weight = seriesOf(MeasureType.WEIGHT) { if (imperial) it * 2.2046226 else it }
     val bmi = measures.filter { it.type == MeasureType.WEIGHT }.sortedBy { it.timeMs }
         .mapNotNull { w -> bmiOf(heightAt(w.timeMs), w.value)?.let { w.timeMs to it } }
     val sys = seriesOf(MeasureType.SYSTOLIC); val dia = seriesOf(MeasureType.DIASTOLIC)
-    val chol = seriesOf(MeasureType.CHOLESTEROL); val hdl = seriesOf(MeasureType.HDL); val ldl = seriesOf(MeasureType.LDL)
-    val trig = seriesOf(MeasureType.TRIGLYCERIDES); val sugar = seriesOf(MeasureType.BLOOD_SUGAR)
+    val chol = seriesOf(MeasureType.CHOLESTEROL, cholF); val hdl = seriesOf(MeasureType.HDL, cholF); val ldl = seriesOf(MeasureType.LDL, cholF)
+    val trig = seriesOf(MeasureType.TRIGLYCERIDES, trigF); val sugar = seriesOf(MeasureType.BLOOD_SUGAR, gluF)
 
     if (listOf(weight, bmi, sys, chol, hdl, ldl, trig, sugar).all { it.isEmpty() }) return
     Section("Vitals over time")
     VitalCard("Weight (${if (imperial) "lb" else "kg"})", weight)
     VitalCard("BMI", bmi)
     VitalCard("Blood pressure (mmHg)", sys, dia)
-    VitalCard("Total cholesterol (mg/dL)", chol)
-    VitalCard("HDL cholesterol (mg/dL)", hdl)
-    VitalCard("LDL cholesterol (mg/dL)", ldl)
-    VitalCard("Triglycerides (mg/dL)", trig)
-    VitalCard("Blood sugar (mg/dL)", sugar)
+    VitalCard("Total cholesterol ($lu)", chol)
+    VitalCard("HDL cholesterol ($lu)", hdl)
+    VitalCard("LDL cholesterol ($lu)", ldl)
+    VitalCard("Triglycerides ($lu)", trig)
+    VitalCard("Blood sugar ($lu)", sugar)
 }
 
 @Composable

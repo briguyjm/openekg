@@ -38,9 +38,13 @@ import org.openekg.data.Measurement
 import org.openekg.data.MeasureType
 import org.openekg.data.Profile
 import org.openekg.data.ageYears
+import org.openekg.data.MGDL_PER_MMOL_CHOL
+import org.openekg.data.MGDL_PER_MMOL_GLUCOSE
+import org.openekg.data.MGDL_PER_MMOL_TRIG
 import org.openekg.data.bmiCategory
 import org.openekg.data.bmiOf
 import org.openekg.data.formatHeight
+import org.openekg.data.formatLab
 import org.openekg.data.formatWeight
 import java.text.DateFormat
 import java.util.Calendar
@@ -87,10 +91,15 @@ fun HealthScreen(vm: EcgViewModel) {
                         FilterChip(selected = profile.sex == s, onClick = { vm.updateProfile(profile.copy(sex = if (profile.sex == s) "" else s)) }, label = { Text(s) })
                     }
                 }
-                Text("Units", style = MaterialTheme.typography.bodyMedium)
+                Text("Body units", style = MaterialTheme.typography.bodyMedium)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilterChip(selected = imperial, onClick = { vm.updateProfile(profile.copy(imperial = true)) }, label = { Text("US (lb, ft/in)") })
                     FilterChip(selected = !imperial, onClick = { vm.updateProfile(profile.copy(imperial = false)) }, label = { Text("Metric (kg, cm)") })
+                }
+                Text("Lab units", style = MaterialTheme.typography.bodyMedium)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(selected = !profile.labMetric, onClick = { vm.updateProfile(profile.copy(labMetric = false)) }, label = { Text("mg/dL") })
+                    FilterChip(selected = profile.labMetric, onClick = { vm.updateProfile(profile.copy(labMetric = true)) }, label = { Text("mmol/L") })
                 }
             }
         }
@@ -110,17 +119,18 @@ fun HealthScreen(vm: EcgViewModel) {
                 val sys = latest(MeasureType.SYSTOLIC); val dia = latest(MeasureType.DIASTOLIC)
                 VitalRow("Blood pressure", if (sys != null && dia != null) "${sys.value.roundToInt()}/${dia.value.roundToInt()} mmHg" else null,
                     sys?.timeMs) { dialog = MeasureType.SYSTOLIC }
+                val lm = profile.labMetric
                 val total = latest(MeasureType.CHOLESTEROL); val hdl = latest(MeasureType.HDL)
                 val ldl = latest(MeasureType.LDL); val trig = latest(MeasureType.TRIGLYCERIDES)
                 val cholText = listOfNotNull(
-                    total?.let { "total ${it.value.roundToInt()}" },
-                    hdl?.let { "HDL ${it.value.roundToInt()}" },
-                    ldl?.let { "LDL ${it.value.roundToInt()}" },
-                    trig?.let { "trig ${it.value.roundToInt()}" },
-                ).joinToString(" · ").ifEmpty { null }?.plus(" mg/dL")
+                    total?.let { "total " + formatLab(it.value, lm, MGDL_PER_MMOL_CHOL) },
+                    hdl?.let { "HDL " + formatLab(it.value, lm, MGDL_PER_MMOL_CHOL) },
+                    ldl?.let { "LDL " + formatLab(it.value, lm, MGDL_PER_MMOL_CHOL) },
+                    trig?.let { "trig " + formatLab(it.value, lm, MGDL_PER_MMOL_TRIG) },
+                ).joinToString(" · ").ifEmpty { null }
                 VitalRow("Lipid panel", cholText, listOfNotNull(total, hdl, ldl, trig).maxByOrNull { it.timeMs }?.timeMs) { dialog = MeasureType.CHOLESTEROL }
                 val bs = latest(MeasureType.BLOOD_SUGAR)
-                VitalRow("Blood sugar", bs?.let { "${it.value.roundToInt()} mg/dL" }, bs?.timeMs) { dialog = MeasureType.BLOOD_SUGAR }
+                VitalRow("Blood sugar", bs?.let { formatLab(it.value, lm, MGDL_PER_MMOL_GLUCOSE) }, bs?.timeMs) { dialog = MeasureType.BLOOD_SUGAR }
             }
         }
 
@@ -137,7 +147,7 @@ fun HealthScreen(vm: EcgViewModel) {
                 Column(Modifier.padding(12.dp)) {
                     measures.sortedByDescending { it.timeMs }.take(20).forEach { m ->
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text("${fmtDate(m.timeMs)}  ${m.type.label}: ${formatMeasure(m, imperial)}",
+                            Text("${fmtDate(m.timeMs)}  ${m.type.label}: ${formatMeasure(m, imperial, profile.labMetric)}",
                                 Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
                             TextButton(onClick = { vm.deleteMeasurement(m) }) { Text("✕") }
                         }
@@ -150,7 +160,7 @@ fun HealthScreen(vm: EcgViewModel) {
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 
-    dialog?.let { type -> AddMeasureDialog(type, imperial, onDismiss = { dialog = null },
+    dialog?.let { type -> AddMeasureDialog(type, imperial, profile.labMetric, onDismiss = { dialog = null },
         onAddBp = { s, d -> vm.addBloodPressure(s, d); dialog = null },
         onAddCholesterol = { t, h, l, g -> vm.addCholesterol(t, h, l, g); dialog = null },
         onAdd = { v -> vm.addMeasurement(type, v); dialog = null }) }
@@ -190,8 +200,12 @@ private fun EditableList(title: String, items: List<String>, onAdd: (String) -> 
 }
 
 @Composable
-private fun AddMeasureDialog(type: MeasureType, imperial: Boolean, onDismiss: () -> Unit,
+private fun AddMeasureDialog(type: MeasureType, imperial: Boolean, labMetric: Boolean, onDismiss: () -> Unit,
                             onAddBp: (Double, Double) -> Unit, onAddCholesterol: (Double?, Double?, Double?, Double?) -> Unit, onAdd: (Double) -> Unit) {
+    val lu = if (labMetric) "mmol/L" else "mg/dL"
+    fun chol(v: Double?) = v?.let { if (labMetric) it * MGDL_PER_MMOL_CHOL else it }
+    fun trig(v: Double?) = v?.let { if (labMetric) it * MGDL_PER_MMOL_TRIG else it }
+    fun glucose(v: Double?) = v?.let { if (labMetric) it * MGDL_PER_MMOL_GLUCOSE else it }
     var a by remember { mutableStateOf("") }
     var b by remember { mutableStateOf("") }
     var cc by remember { mutableStateOf("") }
@@ -210,12 +224,13 @@ private fun AddMeasureDialog(type: MeasureType, imperial: Boolean, onDismiss: ()
                         NumField(b, { b = it }, "Diastolic (mmHg)")
                     }
                     chol -> {
-                        Text("All fields optional (mg/dL).", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("All fields optional ($lu).", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         NumField(a, { a = it }, "Total")
                         NumField(b, { b = it }, "HDL")
                         NumField(cc, { cc = it }, "LDL")
                         NumField(dd, { dd = it }, "Triglycerides")
                     }
+                    type == MeasureType.BLOOD_SUGAR -> NumField(a, { a = it }, "Blood sugar ($lu)")
                     height && imperial -> {
                         NumField(a, { a = it }, "Feet")
                         NumField(b, { b = it }, "Inches")
@@ -229,7 +244,8 @@ private fun AddMeasureDialog(type: MeasureType, imperial: Boolean, onDismiss: ()
                 val av = a.toDoubleOrNull(); val bv = b.toDoubleOrNull(); val cv = cc.toDoubleOrNull(); val dv = dd.toDoubleOrNull()
                 when {
                     bp -> if (av != null && bv != null) onAddBp(av, bv)
-                    chol -> if (av != null || bv != null || cv != null || dv != null) onAddCholesterol(av, bv, cv, dv)
+                    chol -> if (av != null || bv != null || cv != null || dv != null) onAddCholesterol(chol(av), chol(bv), chol(cv), trig(dv))
+                    type == MeasureType.BLOOD_SUGAR -> glucose(av)?.let { onAdd(it) }
                     height && imperial -> if (av != null) onAdd(((av * 12) + (bv ?: 0.0)) * 2.54)   // ft/in -> cm
                     height -> if (av != null) onAdd(av)                                             // cm
                     type == MeasureType.WEIGHT && imperial -> if (av != null) onAdd(av / LB_PER_KG) // lb -> kg
@@ -252,9 +268,12 @@ private fun fieldLabel(type: MeasureType, imperial: Boolean) = when (type) {
     else -> "${type.label} (${type.unit})"
 }
 
-private fun formatMeasure(m: Measurement, imperial: Boolean) = when (m.type) {
+private fun formatMeasure(m: Measurement, imperial: Boolean, labMetric: Boolean) = when (m.type) {
     MeasureType.WEIGHT -> formatWeight(m.value, imperial)
     MeasureType.HEIGHT -> formatHeight(m.value, imperial)
+    MeasureType.CHOLESTEROL, MeasureType.HDL, MeasureType.LDL -> formatLab(m.value, labMetric, MGDL_PER_MMOL_CHOL)
+    MeasureType.TRIGLYCERIDES -> formatLab(m.value, labMetric, MGDL_PER_MMOL_TRIG)
+    MeasureType.BLOOD_SUGAR -> formatLab(m.value, labMetric, MGDL_PER_MMOL_GLUCOSE)
     else -> "${m.value.roundToInt()} ${m.type.unit}"
 }
 

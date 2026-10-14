@@ -15,6 +15,7 @@ data class Profile(
     val medications: List<String> = emptyList(),
     val medAllergies: List<String> = emptyList(),
     val imperial: Boolean = true,               // weight in lb, height in inches, else kg/cm
+    val labMetric: Boolean = false,             // cholesterol/triglycerides/glucose in mmol/L vs mg/dL
 ) {
     fun toJson() = JSONObject().apply {
         put("name", name)
@@ -23,6 +24,7 @@ data class Profile(
         put("medications", JSONArray(medications))
         put("med_allergies", JSONArray(medAllergies))
         put("imperial", imperial)
+        put("lab_metric", labMetric)
     }
 
     companion object {
@@ -33,9 +35,18 @@ data class Profile(
             medications = o.optJSONArray("medications").toStringList(),
             medAllergies = o.optJSONArray("med_allergies").toStringList(),
             imperial = o.optBoolean("imperial", true),
+            labMetric = o.optBoolean("lab_metric", false),
         )
     }
 }
+
+// Lab-value unit conversion (stored canonical mg/dL).
+const val MGDL_PER_MMOL_CHOL = 38.67      // total / HDL / LDL cholesterol
+const val MGDL_PER_MMOL_TRIG = 88.57      // triglycerides
+const val MGDL_PER_MMOL_GLUCOSE = 18.0    // blood glucose
+
+fun formatLab(mgdl: Double, metric: Boolean, factor: Double): String =
+    if (metric) "%.1f mmol/L".format(mgdl / factor) else "${mgdl.roundToInt()} mg/dL"
 
 /** A tracked vital. Values are stored canonical: cm, kg, mmHg, mg/dL. */
 enum class MeasureType(val label: String, val unit: String) {
@@ -76,6 +87,7 @@ data class HealthSnapshot(
     val medications: List<String>,
     val medAllergies: List<String>,
     val imperial: Boolean = true,
+    val labMetric: Boolean = false,
 ) {
     val isEmpty get() = ageYears == null && sex.isNullOrBlank() && heightCm == null && weightKg == null &&
         bmi == null && systolic == null && cholesterol == null && hdl == null && ldl == null &&
@@ -97,6 +109,7 @@ data class HealthSnapshot(
         put("medications", JSONArray(medications))
         put("med_allergies", JSONArray(medAllergies))
         put("imperial", imperial)
+        put("lab_metric", labMetric)
     }
 
     companion object {
@@ -117,6 +130,7 @@ data class HealthSnapshot(
                 medications = it.optJSONArray("medications").toStringList(),
                 medAllergies = it.optJSONArray("med_allergies").toStringList(),
                 imperial = it.optBoolean("imperial", true),
+                labMetric = it.optBoolean("lab_metric", false),
             )
         }
     }
@@ -181,6 +195,7 @@ fun healthSnapshot(profile: Profile, measurements: List<Measurement>, atMs: Long
         medications = profile.medications,
         medAllergies = profile.medAllergies,
         imperial = profile.imperial,
+        labMetric = profile.labMetric,
     )
 }
 
@@ -203,11 +218,11 @@ fun HealthSnapshot.summaryLine(): String = buildList {
     weightKg?.let { add(formatWeight(it, imperial)) }
     bmi?.let { add("BMI %.1f (%s)".format(it, bmiCategory(it))) }
     if (systolic != null && diastolic != null) add("BP $systolic/$diastolic")
-    cholesterol?.let { add("total chol ${it.roundToInt()}") }
-    hdl?.let { add("HDL ${it.roundToInt()}") }
-    ldl?.let { add("LDL ${it.roundToInt()}") }
-    triglycerides?.let { add("trig ${it.roundToInt()}") }
-    bloodSugar?.let { add("glucose ${it.roundToInt()}") }
+    cholesterol?.let { add("total chol " + formatLab(it, labMetric, MGDL_PER_MMOL_CHOL)) }
+    hdl?.let { add("HDL " + formatLab(it, labMetric, MGDL_PER_MMOL_CHOL)) }
+    ldl?.let { add("LDL " + formatLab(it, labMetric, MGDL_PER_MMOL_CHOL)) }
+    triglycerides?.let { add("trig " + formatLab(it, labMetric, MGDL_PER_MMOL_TRIG)) }
+    bloodSugar?.let { add("glucose " + formatLab(it, labMetric, MGDL_PER_MMOL_GLUCOSE)) }
 }.joinToString(" · ")
 
 fun ageYears(birthMs: Long, atMs: Long): Int {
