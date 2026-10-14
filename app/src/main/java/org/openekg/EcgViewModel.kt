@@ -64,6 +64,7 @@ class EcgViewModel(app: Application) : AndroidViewModel(app) {
 
     init {
         val s0 = _settings.value
+        engine.setAutoStart(if (s0.autoStart) s0.durationSec else 0)
         Reminders.apply(app, s0.reminderEnabled, s0.reminderHour, s0.reminderMinute)
         refreshRecordings()
         viewModelScope.launch {
@@ -181,6 +182,7 @@ class EcgViewModel(app: Application) : AndroidViewModel(app) {
         val old = _settings.value
         _settings.value = s
         settingsStore.save(s)
+        engine.setAutoStart(if (s.autoStart) s.durationSec else 0)
         if (s.reminderEnabled != old.reminderEnabled || s.reminderHour != old.reminderHour || s.reminderMinute != old.reminderMinute) {
             Reminders.apply(getApplication(), s.reminderEnabled, s.reminderHour, s.reminderMinute)
         }

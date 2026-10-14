@@ -30,6 +30,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -45,6 +46,8 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -52,6 +55,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import org.openekg.EcgEngine
 import org.openekg.EcgViewModel
 import org.openekg.LiveStatus
 import org.openekg.RecState
@@ -133,6 +137,18 @@ private fun LiveScreen(vm: EcgViewModel, status: LiveStatus, micGranted: Boolean
     val settings by vm.settings.collectAsState()
     val t = LocalOekg.current
     var help by remember { mutableStateOf(false) }
+    val haptics = LocalHapticFeedback.current
+    // A light tick each countdown second, and a firm buzz when recording actually starts —
+    // your eyes may be on your hands, not the screen.
+    val countdownSec = status.autoStartIn?.let { kotlin.math.ceil(it).toInt() }
+    LaunchedEffect(countdownSec) { if (countdownSec != null) haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove) }
+    var lastState by remember { mutableStateOf(status.recState) }
+    LaunchedEffect(status.recState) {
+        if (status.recState == RecState.RECORDING && (lastState == RecState.IDLE || lastState == RecState.ARMED)) {
+            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+        }
+        lastState = status.recState
+    }
 
     Column(Modifier.fillMaxSize()) {
         Row(
@@ -152,11 +168,10 @@ private fun LiveScreen(vm: EcgViewModel, status: LiveStatus, micGranted: Boolean
                 },
             verticalAlignment = Alignment.Bottom,
         ) {
-            Box(Modifier.weight(1f)) { BigNumber(status.heartRate?.toString() ?: "--", "bpm") }
-            Column(Modifier.padding(bottom = 6.dp), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                SignalPill(status)
-                Text("Lead I · 25 mm/s · 10 mm/mV", fontFamily = MonoFamily, fontSize = 12.sp, color = t.ink2)
-            }
+            // The number never wraps; the badge side takes whatever width is left.
+            BigNumber(status.heartRate?.toString() ?: "--", "bpm", size = 60)
+            Spacer(Modifier.width(12.dp))
+            Box(Modifier.weight(1f).padding(bottom = 8.dp), contentAlignment = Alignment.BottomEnd) { SignalPill(status) }
         }
 
         Box(
@@ -183,8 +198,11 @@ private fun LiveScreen(vm: EcgViewModel, status: LiveStatus, micGranted: Boolean
             }
         }
 
+        Text("Lead I · 25 mm/s · 10 mm/mV", Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 6.dp),
+            fontFamily = MonoFamily, fontSize = 11.sp, color = t.ink2, textAlign = TextAlign.End, maxLines = 1)
+
         Column(
-            Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 16.dp),
+            Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 12.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
         ) {
@@ -231,7 +249,7 @@ private fun SignalPill(status: LiveStatus) {
             }
         }
         Spacer(Modifier.width(8.dp))
-        Text(signalLabel(status), color = fg, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+        Text(signalLabel(status), color = fg, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
     }
 }
 
@@ -241,7 +259,12 @@ private data class Quad(val lit: Int, val bg: Color, val fg: Color, val bar: Col
 private fun RecordControls(vm: EcgViewModel, status: LiveStatus, durationSec: Int, autoStart: Boolean, onHelp: () -> Unit) {
     val t = LocalOekg.current
     when (status.recState) {
-        RecState.IDLE -> {
+        RecState.IDLE, RecState.ARMED -> if (status.autoStartIn != null) {
+            AutoCountdown(status, onCancel = { vm.engine.cancel() },
+                onStartNow = if (status.recState == RecState.ARMED) ({ vm.engine.startNow() }) else null)
+        } else if (status.recState == RecState.ARMED) {
+            ArmedWaiting(vm)
+        } else {
             val enabled = status.listening
             Box(
                 Modifier.size(96.dp).clip(CircleShape).background(if (enabled) t.recordRing else t.line)
@@ -252,7 +275,12 @@ private fun RecordControls(vm: EcgViewModel, status: LiveStatus, durationSec: In
             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text("Record ${formatDuration(durationSec)}", fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
                 Text(
-                    if (autoStart) "Starts on its own once the signal is steady" else "Starts as soon as you tap",
+                    when {
+                        !autoStart -> "Starts as soon as you tap"
+                        status.awaitingLift && status.stats.quality != SignalQuality.NONE ->
+                            "Lift your fingers, then rest them again to record another"
+                        else -> "Starts on its own after 3 s of steady signal"
+                    },
                     fontSize = 14.sp, color = t.ink2, textAlign = TextAlign.Center,
                 )
             }
@@ -273,24 +301,6 @@ private fun RecordControls(vm: EcgViewModel, status: LiveStatus, durationSec: In
                         TextButton(onClick = { vm.navigate(Screen.Detail(id)) }) { Text("View", fontWeight = FontWeight.SemiBold) }
                     }
                 }
-            }
-        }
-        RecState.ARMED -> {
-            Box(Modifier.size(112.dp), contentAlignment = Alignment.Center) {
-                Canvas(Modifier.fillMaxSize()) {
-                    val w = 3.dp.toPx()
-                    drawCircle(t.waitRing, radius = size.minDimension / 2 - w / 2,
-                        style = Stroke(w, pathEffect = PathEffect.dashPathEffect(floatArrayOf(w * 2.2f, w * 2.2f))))
-                }
-                Text("ready", fontFamily = MonoFamily, fontSize = 15.sp, color = t.ink2)
-            }
-            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text("Waiting for a steady signal", fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
-                Text("Relax your arms and keep your fingers still", fontSize = 14.sp, color = t.ink2, textAlign = TextAlign.Center)
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                OutlinePillButton("Cancel", { vm.engine.cancel() }, Modifier.weight(1f))
-                PrimaryPillButton("Start now", { vm.engine.startNow() }, Modifier.weight(1f))
             }
         }
         RecState.RECORDING, RecState.PAUSED, RecState.SAVING -> {
@@ -320,9 +330,50 @@ private fun RecordControls(vm: EcgViewModel, status: LiveStatus, durationSec: In
 }
 
 @Composable
-private fun ProgressRing(frac: Float, color: Color, big: String, small: String) {
+private fun ArmedWaiting(vm: EcgViewModel) {
     val t = LocalOekg.current
-    Box(Modifier.size(132.dp), contentAlignment = Alignment.Center) {
+    Box(Modifier.size(112.dp), contentAlignment = Alignment.Center) {
+        Canvas(Modifier.fillMaxSize()) {
+            val w = 3.dp.toPx()
+            drawCircle(t.waitRing, radius = size.minDimension / 2 - w / 2,
+                style = Stroke(w, pathEffect = PathEffect.dashPathEffect(floatArrayOf(w * 2.2f, w * 2.2f))))
+        }
+        Text("ready", fontFamily = MonoFamily, fontSize = 15.sp, color = t.ink2)
+    }
+    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text("Waiting for a steady signal", fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+        Text("Relax your arms and keep your fingers still", fontSize = 14.sp, color = t.ink2, textAlign = TextAlign.Center)
+    }
+    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        OutlinePillButton("Cancel", { vm.engine.cancel() }, Modifier.weight(1f))
+        PrimaryPillButton("Start now", { vm.engine.startNow() }, Modifier.weight(1f))
+    }
+}
+
+/** Auto-start countdown: a ring filling over 3 s of steady signal, with a way out. */
+@Composable
+private fun AutoCountdown(status: LiveStatus, onCancel: () -> Unit, onStartNow: (() -> Unit)?) {
+    val t = LocalOekg.current
+    val left = status.autoStartIn ?: 0f
+    val total = EcgEngine.STEADY_TICKS * EcgEngine.QUALITY_WINDOW_SEC.toFloat()
+    val weak = status.stats.quality == SignalQuality.FAIR
+    val secs = kotlin.math.ceil(left).toInt().coerceAtLeast(1)
+    ProgressRing(1f - left / total, if (weak) t.warn else t.primary, "$secs", null, bigSize = 44,
+        modifier = Modifier.semantics { contentDescription = "Recording starts in $secs seconds" })
+    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(if (weak) "Signal weak — hold still" else "Recording starts in $secs s", fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+        Text("Keep your fingers still", fontSize = 14.sp, color = t.ink2, textAlign = TextAlign.Center)
+    }
+    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        OutlinePillButton("Cancel", onCancel, Modifier.weight(1f))
+        if (onStartNow != null) PrimaryPillButton("Start now", onStartNow, Modifier.weight(1f))
+    }
+}
+
+@Composable
+private fun ProgressRing(frac: Float, color: Color, big: String, small: String?, modifier: Modifier = Modifier, bigSize: Int = 30) {
+    val t = LocalOekg.current
+    Box(modifier.size(120.dp), contentAlignment = Alignment.Center) {
         Canvas(Modifier.fillMaxSize()) {
             val w = 8.dp.toPx()
             val inset = w / 2 + 4.dp.toPx()
@@ -331,8 +382,8 @@ private fun ProgressRing(frac: Float, color: Color, big: String, small: String) 
             drawArc(color, -90f, 360f * frac, false, Offset(inset, inset), arcSize, style = Stroke(w, cap = StrokeCap.Round))
         }
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(big, fontFamily = MonoFamily, fontSize = 30.sp, fontWeight = FontWeight.Medium, letterSpacing = (-1).sp)
-            Text(small, fontFamily = MonoFamily, fontSize = 13.sp, color = t.ink2)
+            Text(big, fontFamily = MonoFamily, fontSize = bigSize.sp, lineHeight = bigSize.sp, fontWeight = FontWeight.Medium, letterSpacing = (-1).sp)
+            if (small != null) Text(small, fontFamily = MonoFamily, fontSize = 13.sp, color = t.ink2)
         }
     }
 }

@@ -234,9 +234,10 @@ fun rhythmStyle(rhythm: String, reliable: Boolean = true): RhythmStyle? {
 fun BigNumber(value: String, unit: String, size: Int = 72) {
     Row {
         Text(value, Modifier.alignByBaseline(), fontFamily = MonoFamily, fontSize = size.sp, lineHeight = size.sp,
-            fontWeight = FontWeight.Medium, letterSpacing = (-size / 24f).sp)
-        Spacer(Modifier.width(8.dp))
-        Text(unit, Modifier.alignByBaseline(), color = LocalOekg.current.ink2, fontSize = 16.sp, fontWeight = FontWeight.Medium)
+            fontWeight = FontWeight.Medium, letterSpacing = (-size / 24f).sp, maxLines = 1, softWrap = false)
+        Spacer(Modifier.width(6.dp))
+        Text(unit, Modifier.alignByBaseline(), color = LocalOekg.current.ink2, fontSize = 16.sp, fontWeight = FontWeight.Medium,
+            maxLines = 1, softWrap = false)
     }
 }
 

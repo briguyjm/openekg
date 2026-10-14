@@ -251,6 +251,7 @@ private fun HistoryRow(
                     Text(extra, fontSize = 12.sp, color = t.ink2, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
+            Spacer(Modifier.width(10.dp))
             Column(horizontalAlignment = Alignment.End) {
                 Text(
                     hr?.let { if (m.heartRateReliable) "$it" else "~$it" } ?: "--",
@@ -396,17 +397,12 @@ private fun DetailBody(
     LazyColumn(contentPadding = PaddingValues(bottom = 24.dp)) {
         item {
             Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 8.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                Row(verticalAlignment = Alignment.Bottom) {
-                    Box(Modifier.weight(1f)) {
-                        BigNumber(
-                            m.heartRateBpm?.let { (if (m.heartRateReliable) "" else "~") + it.roundToInt() } ?: "--",
-                            if (m.heartRateReliable) "bpm avg" else "bpm approx.", size = 60,
-                        )
-                    }
-                    if (style != null) {
-                        Box(Modifier.padding(bottom = 4.dp)) { Badge(m.rhythm, style.bg, style.fg, dot = style.dot, large = true) }
-                    }
-                }
+                BigNumber(
+                    m.heartRateBpm?.let { (if (m.heartRateReliable) "" else "~") + it.roundToInt() } ?: "--",
+                    if (m.heartRateReliable) "bpm avg" else "bpm approx.", size = 60,
+                )
+                // Own line, so it never fights the number for width at large text sizes.
+                if (style != null) Badge(m.rhythm, style.bg, style.fg, dot = style.dot, large = true)
                 StatTiles(listOf(
                     "Duration" to "%.1f s".format(Locale.US, m.durationSec),
                     "Beats" to "${m.rPeaks.size}",
@@ -434,7 +430,8 @@ private fun DetailBody(
             Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                 Segmented(listOf(false to "Filtered", true to "Raw"), showRaw, setRaw)
                 Spacer(Modifier.weight(1f))
-                Text("Lead I · 25 mm/s · 10 mm/mV", fontFamily = MonoFamily, fontSize = 11.sp, color = t.ink2)
+                Spacer(Modifier.width(12.dp))
+                Text("25 mm/s · 10 mm/mV", fontFamily = MonoFamily, fontSize = 11.sp, color = t.ink2, maxLines = 1)
             }
         }
         items(rows) { row ->

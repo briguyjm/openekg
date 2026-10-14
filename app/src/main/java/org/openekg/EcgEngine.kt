@@ -36,6 +36,10 @@ data class LiveStatus(
     val targetSec: Int = 30,
     val micSource: String = "",
     val error: String? = null,
+    /** Seconds until an automatic start, while the countdown is running; null otherwise. */
+    val autoStartIn: Float? = null,
+    /** Auto-start is waiting for the fingers to lift after the last recording. */
+    val awaitingLift: Boolean = false,
 )
 
 /** Ring buffer of display samples, written by the capture thread and read by the UI. */
@@ -97,6 +101,10 @@ class EcgEngine(
     @Volatile private var startNowRequested = false
     @Volatile private var finishRequested = false
     @Volatile private var cancelRequested = false
+    /** Hands-free auto-start: recording length in seconds, or 0 when auto-start is off. */
+    @Volatile private var autoStartSeconds = 0
+    /** Set after a recording ends or is cancelled, so auto-start waits for the fingers to lift first. */
+    @Volatile private var awaitContactLoss = false
 
     val isRunning get() = thread != null
 
@@ -122,6 +130,14 @@ class EcgEngine(
         armAuto = auto
         startNowRequested = !auto
         armSeconds = seconds
+    }
+
+    /**
+     * With auto-start on, a recording of [seconds] begins by itself once the signal is steady,
+     * without tapping Record (like the Kardia app). Pass 0 to require a tap.
+     */
+    fun setAutoStart(seconds: Int) {
+        autoStartSeconds = seconds
     }
 
     fun startNow() {
@@ -183,7 +199,8 @@ class EcgEngine(
         val statsEvery = cap.sampleRate / 4
         var sinceStats = 0
         var statTicks = 0
-        var goodRun = 0
+        // Steadiness for auto-start: good ticks add up, a weak tick holds, no signal resets.
+        var steady = 0
         var heartRate: Int? = null
         val hrWindow = FloatArray(fsOut * 8)
         var rec: Active? = null
@@ -288,7 +305,7 @@ class EcgEngine(
             startNowRequested = false
             finishRequested = false
             paused = false; noneTicks = 0; goodTicks = 0
-            status.update { it.copy(recState = RecState.RECORDING, recordedSec = 0f, targetSec = seconds) }
+            status.update { it.copy(recState = RecState.RECORDING, recordedSec = 0f, targetSec = seconds, autoStartIn = null) }
             Log.i(TAG, "recording $id started (${seconds}s)")
         }
 
@@ -297,16 +314,23 @@ class EcgEngine(
                 // control requests
                 if (cancelRequested) {
                     cancelRequested = false
+                    awaitContactLoss = true
                     armSeconds = 0
                     rec?.let { finalize(it, keep = false) }
                     rec = null
                     status.update { it.copy(recState = RecState.IDLE, recordedSec = 0f) }
                 }
+                if (rec == null && armSeconds == 0 && autoStartSeconds > 0 && !awaitContactLoss &&
+                    steady >= STEADY_TICKS && status.value.recState == RecState.IDLE) {
+                    armAuto = true; startNowRequested = false; finishRequested = false
+                    armSeconds = autoStartSeconds
+                    Log.i(TAG, "auto-start: signal steady")
+                }
                 if (rec == null && armSeconds > 0) {
                     if (status.value.recState != RecState.ARMED) {
                         status.update { it.copy(recState = RecState.ARMED, targetSec = armSeconds) }
                     }
-                    if (startNowRequested || (armAuto && goodRun >= 4)) begin()
+                    if (startNowRequested || (armAuto && steady >= STEADY_TICKS)) begin()
                 }
 
                 for (i in 0 until n) floats[i] = pcm[i] / 32768f
@@ -342,6 +366,7 @@ class EcgEngine(
                     }
                     if (finishRequested || (!paused && r.raw.size >= r.targetSamples)) {
                         finishRequested = false
+                        awaitContactLoss = true
                         rec = null
                         finalize(r, keep = true)
                     }
@@ -352,7 +377,12 @@ class EcgEngine(
                     sinceStats = 0
                     statTicks++
                     val st = demod.takeStats()
-                    goodRun = if (st.quality == SignalQuality.GOOD) goodRun + 1 else 0
+                    steady = when (st.quality) {
+                        SignalQuality.GOOD -> steady + 1
+                        SignalQuality.FAIR -> steady
+                        else -> 0
+                    }
+                    if (st.quality == SignalQuality.NONE) awaitContactLoss = false
                     rec?.let { r ->
                         if (s.leadOffPause) {
                             noneTicks = if (st.quality == SignalQuality.NONE) noneTicks + 1 else 0
@@ -395,14 +425,20 @@ class EcgEngine(
                             heartRate?.toString() ?: "-",
                             if (r != null) "REC ${r.raw.size / fsOut}/${r.targetSamples / fsOut}s" else status.value.recState.name))
                     }
-                    status.update { it.copy(stats = st, heartRate = heartRate) }
+                    // Countdown shown while auto-start is building up to STEADY_TICKS of good signal.
+                    val autoPending = rec == null &&
+                        ((armSeconds > 0 && armAuto) || (armSeconds == 0 && autoStartSeconds > 0 && !awaitContactLoss))
+                    val countdown = if (autoPending && steady in 1 until STEADY_TICKS)
+                        (STEADY_TICKS - steady) * QUALITY_WINDOW_SEC.toFloat() else null
+                    val awaitingLift = rec == null && armSeconds == 0 && autoStartSeconds > 0 && awaitContactLoss
+                    status.update { it.copy(stats = st, heartRate = heartRate, autoStartIn = countdown, awaitingLift = awaitingLift) }
                 }
             }
         } catch (e: Exception) {
             Log.e(TAG, "capture failed", e)
             status.update { it.copy(error = e.message ?: e.toString()) }
         } finally {
-            rec?.let { finalize(it, keep = true) }
+            rec?.let { awaitContactLoss = true; finalize(it, keep = true) }
             status.update {
                 it.copy(listening = false, stats = DemodStats.EMPTY, heartRate = null,
                     recState = if (it.recState == RecState.SAVING) RecState.SAVING else RecState.IDLE)
@@ -462,6 +498,8 @@ class EcgEngine(
         // Stats tick every 0.25 s: pause after ~1.5 s with no carrier, resume after ~0.75 s of good.
         const val LEAD_OFF_TICKS = 6
         const val RESUME_TICKS = 3
+        // Auto-start after ~3 s of good signal (weak ticks pause the count rather than resetting it).
+        const val STEADY_TICKS = 12
     }
 }
 
