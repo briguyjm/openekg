@@ -5,7 +5,12 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Bundle
 import android.view.WindowManager
+import android.graphics.Color
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -51,7 +56,14 @@ class MainActivity : ComponentActivity() {
         if (!micGranted) requestMic.launch(Manifest.permission.RECORD_AUDIO)
         handleIntent(intent)
         setContent {
-            OpenEkgTheme {
+            val theme = vm.settings.collectAsState().value.theme
+            val dark = when (theme) { "Light" -> false; "Dark" -> true; else -> isSystemInDarkTheme() }
+            LaunchedEffect(dark) {
+                // Keep status/navigation bar icons legible when the app theme differs from the system's.
+                val bar = if (dark) SystemBarStyle.dark(Color.TRANSPARENT) else SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
+                enableEdgeToEdge(statusBarStyle = bar, navigationBarStyle = bar)
+            }
+            OpenEkgTheme(dark) {
                 if (locked) {
                     LockScreen(onUnlock = { promptUnlock() })
                 } else {

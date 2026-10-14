@@ -1,6 +1,28 @@
 package org.openekg.ui
 
 import android.app.DatePickerDialog
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Surface
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.sp
+import org.openekg.data.Insights
+import org.openekg.ui.theme.LocalOekg
+import org.openekg.ui.theme.MonoFamily
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
@@ -55,101 +77,104 @@ private const val LB_PER_KG = 2.2046226
 
 @Composable
 fun HealthScreen(vm: EcgViewModel) {
+    val t = LocalOekg.current
     val profile by vm.profile.collectAsState()
     val measures by vm.measurements.collectAsState()
+    val recordings by vm.recordings.collectAsState()
     val imperial = profile.imperial
+    val lm = profile.labMetric
     var dialog by remember { mutableStateOf<MeasureType?>(null) }
-    val context = LocalContext.current
+    var editing by remember { mutableStateOf(false) }
+    val restingHr = remember(recordings) { Insights.summarize(recordings).restingHr }
 
-    fun latest(t: MeasureType) = measures.filter { it.type == t }.maxByOrNull { it.timeMs }
+    fun latest(type: MeasureType) = measures.filter { it.type == type }.maxByOrNull { it.timeMs }
 
     Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, bottom = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Section("Profile")
-        Card(Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedTextField(profile.name, { vm.updateProfile(profile.copy(name = it)) },
-                    label = { Text("Name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Birthdate", Modifier.weight(1f))
-                    val age = profile.birthdateMs?.let { ageYears(it, System.currentTimeMillis()) }
-                    TextButton(onClick = {
-                        val cal = Calendar.getInstance().apply { profile.birthdateMs?.let { timeInMillis = it } }
-                        DatePickerDialog(context, { _, y, m, day ->
-                            val c = Calendar.getInstance().apply { set(y, m, day, 0, 0, 0) }
-                            vm.updateProfile(profile.copy(birthdateMs = c.timeInMillis))
-                        }, cal.get(Calendar.YEAR), cal.get(Calendar.MONTH), cal.get(Calendar.DAY_OF_MONTH)).show()
-                    }) {
-                        Text(profile.birthdateMs?.let { "${fmtDate(it)}  (age $age)" } ?: "Set")
-                    }
+        OCard(Modifier.fillMaxWidth(), padding = PaddingValues(start = 16.dp, end = 8.dp, top = 16.dp, bottom = 16.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(56.dp).clip(CircleShape).background(t.psoft), contentAlignment = Alignment.Center) {
+                    Text(initials(profile.name), color = t.onPsoft, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
                 }
-                Text("Sex", style = MaterialTheme.typography.bodyMedium)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf("Female", "Male", "Other").forEach { s ->
-                        FilterChip(selected = profile.sex == s, onClick = { vm.updateProfile(profile.copy(sex = if (profile.sex == s) "" else s)) }, label = { Text(s) })
-                    }
+                Spacer(Modifier.width(14.dp))
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(profile.name.ifBlank { "Add your name" }, fontSize = 20.sp, fontWeight = FontWeight.SemiBold,
+                        color = if (profile.name.isBlank()) t.ink2 else t.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(
+                        profile.birthdateMs?.let { "${ageYears(it, System.currentTimeMillis())} years · born ${fmtDate(it)}" } ?: "Birthdate not set",
+                        fontSize = 14.sp, color = t.ink2,
+                    )
                 }
-                Text("Body units", style = MaterialTheme.typography.bodyMedium)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(selected = imperial, onClick = { vm.updateProfile(profile.copy(imperial = true)) }, label = { Text("US (lb, ft/in)") })
-                    FilterChip(selected = !imperial, onClick = { vm.updateProfile(profile.copy(imperial = false)) }, label = { Text("Metric (kg, cm)") })
-                }
-                Text("Lab units", style = MaterialTheme.typography.bodyMedium)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(selected = !profile.labMetric, onClick = { vm.updateProfile(profile.copy(labMetric = false)) }, label = { Text("mg/dL") })
-                    FilterChip(selected = profile.labMetric, onClick = { vm.updateProfile(profile.copy(labMetric = true)) }, label = { Text("mmol/L") })
-                }
+                TextButton(onClick = { editing = true }) { Text("Edit", fontWeight = FontWeight.SemiBold, color = t.primary) }
+            }
+            Column(Modifier.padding(end = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                FieldLabel("Sex")
+                SegmentedFull(listOf("Female" to "Female", "Male" to "Male", "Other" to "Other"), profile.sex,
+                    { s -> vm.updateProfile(profile.copy(sex = if (profile.sex == s) "" else s)) })
+                Spacer(Modifier.height(4.dp))
+                FieldLabel("Units")
+                SegmentedFull(listOf(true to "US · lb, ft/in", false to "Metric · kg, cm"), imperial,
+                    { vm.updateProfile(profile.copy(imperial = it)) })
+                Spacer(Modifier.height(4.dp))
+                FieldLabel("Lab units")
+                SegmentedFull(listOf(false to "mg/dL", true to "mmol/L"), lm, { vm.updateProfile(profile.copy(labMetric = it)) })
             }
         }
 
-        Section("Vitals")
-        Card(Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                val h = latest(MeasureType.HEIGHT); val w = latest(MeasureType.WEIGHT)
-                VitalRow("Height", h?.let { formatHeight(it.value, imperial) }, h?.timeMs) { dialog = MeasureType.HEIGHT }
-                VitalRow("Weight", w?.let { formatWeight(it.value, imperial) }, w?.timeMs) { dialog = MeasureType.WEIGHT }
-                val bmi = bmiOf(h?.value, w?.value)
-                Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("BMI", Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
-                    Text(bmi?.let { "%.1f  (%s)".format(it, bmiCategory(it)) } ?: "—",
-                        fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
-                }
-                val sys = latest(MeasureType.SYSTOLIC); val dia = latest(MeasureType.DIASTOLIC)
-                VitalRow("Blood pressure", if (sys != null && dia != null) "${sys.value.roundToInt()}/${dia.value.roundToInt()} mmHg" else null,
-                    sys?.timeMs) { dialog = MeasureType.SYSTOLIC }
-                val lm = profile.labMetric
-                val total = latest(MeasureType.CHOLESTEROL); val hdl = latest(MeasureType.HDL)
-                val ldl = latest(MeasureType.LDL); val trig = latest(MeasureType.TRIGLYCERIDES)
-                val cholText = listOfNotNull(
-                    total?.let { "total " + formatLab(it.value, lm, MGDL_PER_MMOL_CHOL) },
-                    hdl?.let { "HDL " + formatLab(it.value, lm, MGDL_PER_MMOL_CHOL) },
-                    ldl?.let { "LDL " + formatLab(it.value, lm, MGDL_PER_MMOL_CHOL) },
-                    trig?.let { "trig " + formatLab(it.value, lm, MGDL_PER_MMOL_TRIG) },
-                ).joinToString(" · ").ifEmpty { null }
-                VitalRow("Lipid panel", cholText, listOfNotNull(total, hdl, ldl, trig).maxByOrNull { it.timeMs }?.timeMs) { dialog = MeasureType.CHOLESTEROL }
-                val bs = latest(MeasureType.BLOOD_SUGAR)
-                VitalRow("Blood sugar", bs?.let { formatLab(it.value, lm, MGDL_PER_MMOL_GLUCOSE) }, bs?.timeMs) { dialog = MeasureType.BLOOD_SUGAR }
+        Row(Modifier.padding(start = 4.dp, end = 4.dp, top = 8.dp), verticalAlignment = Alignment.Bottom) {
+            Text("Vitals", Modifier.weight(1f), fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+            Text("Tap to add a reading", fontSize = 13.sp, color = t.ink2)
+        }
+        val w = latest(MeasureType.WEIGHT); val h = latest(MeasureType.HEIGHT)
+        val sys = latest(MeasureType.SYSTOLIC); val dia = latest(MeasureType.DIASTOLIC)
+        val bs = latest(MeasureType.BLOOD_SUGAR)
+        val bmi = bmiOf(h?.value, w?.value)
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                val (wv, wu) = splitUnit(w?.let { formatWeight(it.value, imperial) })
+                StatTile("Weight", wv, Modifier.weight(1f), unit = wu, sub = w?.let { fmtShortDate(it.timeMs) } ?: "Tap to add") { dialog = MeasureType.WEIGHT }
+                val (hv, hu) = splitUnit(h?.let { formatHeight(it.value, imperial) })
+                StatTile("Height", hv, Modifier.weight(1f), unit = hu, sub = h?.let { fmtShortDate(it.timeMs) } ?: "Tap to add") { dialog = MeasureType.HEIGHT }
             }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                val cat = bmiCategory(bmi)
+                StatTile("BMI", bmi?.let { "%.1f".format(it) } ?: "—", Modifier.weight(1f),
+                    sub = if (bmi == null) "Needs height & weight" else "${cat.replaceFirstChar { it.uppercase() }} range",
+                    subColor = if (cat == "normal") t.good else null)
+                StatTile("Blood pressure", if (sys != null && dia != null) "${sys.value.roundToInt()}/${dia.value.roundToInt()}" else "—",
+                    Modifier.weight(1f), unit = if (sys != null) "mmHg" else null,
+                    sub = sys?.let { fmtShortDate(it.timeMs) } ?: "Tap to add") { dialog = MeasureType.SYSTOLIC }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                val (bv, bu) = splitUnit(bs?.let { formatLab(it.value, lm, MGDL_PER_MMOL_GLUCOSE) })
+                StatTile("Blood sugar", bv, Modifier.weight(1f), unit = bu, sub = bs?.let { fmtShortDate(it.timeMs) } ?: "Tap to add") { dialog = MeasureType.BLOOD_SUGAR }
+                StatTile("Resting HR", restingHr?.let { "${it.roundToInt()}" } ?: "—", Modifier.weight(1f),
+                    unit = restingHr?.let { "bpm" }, sub = "From your ECGs")
+            }
+            LipidTile(measures, lm) { dialog = MeasureType.CHOLESTEROL }
         }
 
-        EditableList("Medications", profile.medications,
+        Spacer(Modifier.height(4.dp))
+        MedicationsCard(profile.medications,
             onAdd = { vm.updateProfile(profile.copy(medications = (profile.medications + it).distinct())) },
             onRemove = { vm.updateProfile(profile.copy(medications = profile.medications - it)) })
-        EditableList("Medication allergies", profile.medAllergies,
+        AllergiesCard(profile.medAllergies,
             onAdd = { vm.updateProfile(profile.copy(medAllergies = (profile.medAllergies + it).distinct())) },
             onRemove = { vm.updateProfile(profile.copy(medAllergies = profile.medAllergies - it)) })
 
         if (measures.isNotEmpty()) {
-            Section("History")
-            Card(Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(12.dp)) {
+            OCard(Modifier.fillMaxWidth(), padding = PaddingValues(start = 16.dp, end = 4.dp, top = 14.dp, bottom = 8.dp)) {
+                CardTitle("Reading history")
+                Column {
                     measures.sortedByDescending { it.timeMs }.take(20).forEach { m ->
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text("${fmtDate(m.timeMs)}  ${m.type.label}: ${formatMeasure(m, imperial, profile.labMetric)}",
-                                Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
-                            TextButton(onClick = { vm.deleteMeasurement(m) }) { Text("✕") }
+                            Column(Modifier.weight(1f)) {
+                                Text("${m.type.label}: ${formatMeasure(m, imperial, lm)}", fontSize = 14.sp)
+                                Text(fmtDate(m.timeMs), fontSize = 12.sp, color = t.ink2)
+                            }
+                            HeaderIcon(OIcons.Close, "Delete ${m.type.label} reading") { vm.deleteMeasurement(m) }
                         }
                     }
                 }
@@ -157,46 +182,130 @@ fun HealthScreen(vm: EcgViewModel) {
         }
 
         Text("Stored only on this device. Included in reports and exports as of each recording's time.",
-            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Modifier.padding(horizontal = 4.dp), fontSize = 12.sp, lineHeight = 17.sp, color = t.ink2)
     }
 
-    dialog?.let { type -> AddMeasureDialog(type, imperial, profile.labMetric, onDismiss = { dialog = null },
+    if (editing) EditIdentityDialog(profile, onDismiss = { editing = false }, onSave = { vm.updateProfile(it); editing = false })
+    dialog?.let { type -> AddMeasureDialog(type, imperial, lm, onDismiss = { dialog = null },
         onAddBp = { s, d -> vm.addBloodPressure(s, d); dialog = null },
-        onAddCholesterol = { t, h, l, g -> vm.addCholesterol(t, h, l, g); dialog = null },
+        onAddCholesterol = { tc, hd, ld, tg -> vm.addCholesterol(tc, hd, ld, tg); dialog = null },
         onAdd = { v -> vm.addMeasurement(type, v); dialog = null }) }
 }
 
-@Composable
-private fun Section(t: String) = Text(t, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+private fun initials(name: String): String =
+    name.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }.take(2).joinToString("") { it.first().uppercase() }.ifEmpty { "?" }
+
+/** "178 lb" -> ("178", "lb"); values without a trailing unit come back whole. */
+private fun splitUnit(s: String?): Pair<String, String?> {
+    if (s == null) return "—" to null
+    val i = s.lastIndexOf(' ')
+    return if (i > 0) s.substring(0, i) to s.substring(i + 1) else s to null
+}
 
 @Composable
-private fun VitalRow(label: String, value: String?, timeMs: Long?, onAdd: () -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) {
-            Text(label, style = MaterialTheme.typography.bodyLarge)
-            if (value != null && timeMs != null)
-                Text("$value · ${fmtDate(timeMs)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            else Text("Not recorded", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+private fun LipidTile(measures: List<Measurement>, labMetric: Boolean, onClick: () -> Unit) {
+    val t = LocalOekg.current
+    fun latest(type: MeasureType) = measures.filter { it.type == type }.maxByOrNull { it.timeMs }
+    val parts = listOf(
+        Triple("Total", latest(MeasureType.CHOLESTEROL), MGDL_PER_MMOL_CHOL),
+        Triple("HDL", latest(MeasureType.HDL), MGDL_PER_MMOL_CHOL),
+        Triple("LDL", latest(MeasureType.LDL), MGDL_PER_MMOL_CHOL),
+        Triple("Trig.", latest(MeasureType.TRIGLYCERIDES), MGDL_PER_MMOL_TRIG),
+    )
+    val newest = parts.mapNotNull { it.second }.maxByOrNull { it.timeMs }
+    Surface(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).clickable(onClick = onClick),
+        shape = RoundedCornerShape(14.dp), color = t.surface, border = BorderStroke(1.dp, t.line),
+    ) {
+        Column(Modifier.padding(horizontal = 14.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row {
+                Text("Cholesterol · ${if (labMetric) "mmol/L" else "mg/dL"}", Modifier.weight(1f), fontSize = 12.sp, color = t.ink2)
+                Text(newest?.let { fmtShortDate(it.timeMs) } ?: "Tap to add", fontSize = 12.sp, color = t.ink2)
+            }
+            Row {
+                parts.forEach { (label, m, factor) ->
+                    Column(Modifier.weight(1f)) {
+                        Text(m?.let { splitUnit(formatLab(it.value, labMetric, factor)).first } ?: "—",
+                            fontFamily = MonoFamily, fontSize = 20.sp, fontWeight = FontWeight.Medium)
+                        Text(label, fontSize = 12.sp, color = t.ink2)
+                    }
+                }
+            }
         }
-        OutlinedButton(onClick = onAdd) { Text("Add") }
     }
 }
 
 @Composable
-private fun EditableList(title: String, items: List<String>, onAdd: (String) -> Unit, onRemove: (String) -> Unit) {
+private fun MedicationsCard(items: List<String>, onAdd: (String) -> Unit, onRemove: (String) -> Unit) {
+    val t = LocalOekg.current
     var text by remember { mutableStateOf("") }
-    Section(title)
-    Card(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (items.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items.forEach { InputChip(selected = true, onClick = { onRemove(it) }, label = { Text(it) }, trailingIcon = { Text("✕") }) }
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                OutlinedTextField(text, { text = it }, label = { Text("Add") }, singleLine = true, modifier = Modifier.weight(1f))
-                OutlinedButton(onClick = { val t = text.trim(); if (t.isNotEmpty()) onAdd(t); text = "" }, enabled = text.isNotBlank()) { Text("Add") }
+    OCard(Modifier.fillMaxWidth(), padding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 16.dp)) {
+        CardTitle("Medications")
+        Column {
+            items.forEach { med ->
+                Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(med, Modifier.weight(1f), fontSize = 15.sp)
+                    HeaderIcon(OIcons.Close, "Remove $med") { onRemove(med) }
+                }
+                HorizontalDivider(color = t.line)
             }
         }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            OutlinedTextField(text, { text = it }, placeholder = { Text("Add medication") }, singleLine = true,
+                shape = RoundedCornerShape(10.dp), colors = fieldColors(), modifier = Modifier.weight(1f))
+            OutlinePillButton("Add", { val v = text.trim(); if (v.isNotEmpty()) onAdd(v); text = "" }, height = 44.dp,
+                enabled = text.isNotBlank())
+        }
     }
+}
+
+@Composable
+private fun AllergiesCard(items: List<String>, onAdd: (String) -> Unit, onRemove: (String) -> Unit) {
+    var adding by remember { mutableStateOf(false) }
+    var text by remember { mutableStateOf("") }
+    fun commit() { val v = text.trim(); if (v.isNotEmpty()) onAdd(v); text = ""; adding = false }
+    OCard(Modifier.fillMaxWidth()) {
+        CardTitle("Medication allergies")
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            items.forEach { a -> ToggleChip(a, on = true, onClick = { onRemove(a) }, trailingClose = true) }
+            if (!adding) AddChip("Add") { adding = true }
+        }
+        if (adding) {
+            OutlinedTextField(text, { text = it }, placeholder = { Text("Allergy") }, singleLine = true,
+                shape = RoundedCornerShape(10.dp), colors = fieldColors(),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = { commit() }),
+                trailingIcon = { TextButton(onClick = { commit() }) { Text("Add", fontWeight = FontWeight.SemiBold) } },
+                modifier = Modifier.fillMaxWidth())
+        }
+    }
+}
+
+@Composable
+private fun EditIdentityDialog(profile: Profile, onDismiss: () -> Unit, onSave: (Profile) -> Unit) {
+    val context = LocalContext.current
+    var name by remember { mutableStateOf(profile.name) }
+    var birth by remember { mutableStateOf(profile.birthdateMs) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Edit profile") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                OutlinedTextField(name, { name = it }, label = { Text("Name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Birthdate", Modifier.weight(1f))
+                    TextButton(onClick = {
+                        val cal = Calendar.getInstance().apply { birth?.let { timeInMillis = it } }
+                        DatePickerDialog(context, { _, y, m, day ->
+                            birth = Calendar.getInstance().apply { set(y, m, day, 0, 0, 0) }.timeInMillis
+                        }, cal.get(Calendar.YEAR), cal.get(Calendar.MONTH), cal.get(Calendar.DAY_OF_MONTH)).show()
+                    }) { Text(birth?.let { fmtDate(it) } ?: "Set") }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = { onSave(profile.copy(name = name.trim(), birthdateMs = birth)) }) { Text("Save") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
 }
 
 @Composable
@@ -278,3 +387,4 @@ private fun formatMeasure(m: Measurement, imperial: Boolean, labMetric: Boolean)
 }
 
 private fun fmtDate(ms: Long) = DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(ms))
+private fun fmtShortDate(ms: Long): String = java.text.SimpleDateFormat("MMM d", java.util.Locale.getDefault()).format(Date(ms))

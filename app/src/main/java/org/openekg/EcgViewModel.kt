@@ -122,7 +122,19 @@ class EcgViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch(Dispatchers.IO) { profileStore.saveMeasurements(_measurements.value) }
     }
 
+    /** Set by Insights' "flagged" banner; History reads and clears it to open on the Flagged filter. */
+    var historyFlaggedOnce = false
+
+    fun openFlaggedHistory() {
+        historyFlaggedOnce = true
+        navigate(Screen.Recordings)
+    }
+
+    /** Tab that opened Settings, so back returns there. */
+    private var settingsFrom: Screen = Screen.Live
+
     fun navigate(to: Screen) {
+        if (to == Screen.Settings && screen != Screen.Lists) settingsFrom = screen
         screen = to
         if (to == Screen.Recordings || to == Screen.Insights) refreshRecordings()
         syncEngine()
@@ -133,6 +145,7 @@ class EcgViewModel(app: Application) : AndroidViewModel(app) {
         is Screen.Detail -> { navigate(Screen.Recordings); true }
         is Screen.Annotate -> { navigate(if (s.afterRecording) Screen.Live else Screen.Detail(s.id)); true }
         Screen.Lists -> { navigate(Screen.Settings); true }
+        Screen.Settings -> { navigate(settingsFrom); true }
         else -> { navigate(Screen.Live); true }
     }
 
@@ -200,6 +213,16 @@ class EcgViewModel(app: Application) : AndroidViewModel(app) {
         val meta = store.readMeta(id)
         val (raw, filtered) = store.readSignals(id)
         Triple(meta, raw, filtered)
+    }
+
+    private val thumbCache = java.util.concurrent.ConcurrentHashMap<String, FloatArray>()
+
+    /** A few seconds of filtered signal for the History list preview, cached per recording. */
+    suspend fun thumbnail(id: String, fs: Int, seconds: Float = 3f): FloatArray = thumbCache[id] ?: withContext(Dispatchers.IO) {
+        val f = store.readSignals(id).second
+        val len = (seconds * fs).toInt()
+        val start = if (f.size >= fs + len) fs else maxOf(0, f.size - len)   // skip the first second's filter settling
+        f.copyOfRange(start, minOf(f.size, start + len)).also { thumbCache[id] = it }
     }
 
     suspend fun zip(id: String): File = withContext(Dispatchers.IO) { store.zip(id) }
