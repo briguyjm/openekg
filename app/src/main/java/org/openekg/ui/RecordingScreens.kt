@@ -1,6 +1,8 @@
 package org.openekg.ui
 
 import android.content.Intent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
@@ -67,6 +69,19 @@ fun RecordingsScreen(vm: EcgViewModel) {
     val selecting = selected.isNotEmpty()
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
+    var pendingSave by remember { mutableStateOf<File?>(null) }
+    val saveLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/zip")
+    ) { uri ->
+        val f = pendingSave
+        if (uri != null && f != null) {
+            runCatching {
+                context.contentResolver.openOutputStream(uri)?.use { out -> f.inputStream().use { it.copyTo(out) } }
+            }
+        }
+        pendingSave = null
+        selected.clear()
+    }
 
     if (list.isEmpty()) {
         Box(Modifier.fillMaxSize().padding(32.dp), contentAlignment = Alignment.Center) {
@@ -84,14 +99,21 @@ fun RecordingsScreen(vm: EcgViewModel) {
                 Text("${selected.size} selected", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
                 TextButton(onClick = { selected.clear(); selected.addAll(list.map { it.id }) }) { Text("All") }
                 TextButton(onClick = { selected.clear() }) { Text("Cancel") }
-                Button(onClick = {
+                TextButton(onClick = {
                     val ids = selected.toList()
                     scope.launch {
                         val zip = vm.bulkExport(ids)
-                        shareFile(context, zip, "application/zip", "OpenEKG export (${ids.size})", "Export recordings")
+                        shareFile(context, zip, "application/zip", "OpenEKG export (${ids.size})", "Share recordings")
                         selected.clear()
                     }
-                }) { Text("Export") }
+                }) { Text("Share") }
+                Button(onClick = {
+                    val ids = selected.toList()
+                    scope.launch {
+                        pendingSave = vm.bulkExport(ids)
+                        saveLauncher.launch("openekg-export-${ids.size}.zip")
+                    }
+                }) { Text("Save") }
             }
         }
         LazyColumn(
@@ -153,6 +175,13 @@ fun DetailScreen(vm: EcgViewModel, id: String) {
     var confirmDelete by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
+    var pendingSave by remember { mutableStateOf<File?>(null) }
+    val saveZip = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
+        writeTo(context, uri, pendingSave); pendingSave = null
+    }
+    val savePdf = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri ->
+        writeTo(context, uri, pendingSave); pendingSave = null
+    }
 
     LaunchedEffect(id) {
         runCatching { vm.load(id) }
@@ -229,25 +258,26 @@ fun DetailScreen(vm: EcgViewModel, id: String) {
             Column(Modifier.padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     Button(
-                        onClick = {
-                            scope.launch {
-                                val zip = vm.zip(id)
-                                shareFile(context, zip, "application/zip", "ECG ${formatWhen(m.startedAtMillis)}", "Export data")
-                            }
-                        },
+                        onClick = { scope.launch { pendingSave = vm.zip(id); saveZip.launch("openekg-$id.zip") } },
                         modifier = Modifier.weight(1f),
-                    ) { Text("Export data") }
+                    ) { Text("Save data") }
                     Button(
+                        onClick = { scope.launch { pendingSave = vm.pdf(id); savePdf.launch("openekg-$id.pdf") } },
+                        modifier = Modifier.weight(1f),
+                    ) { Text("Save PDF") }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    OutlinedButton(
                         onClick = {
                             scope.launch {
                                 val pdf = vm.pdf(id)
-                                shareFile(context, pdf, "application/pdf", "ECG report ${formatWhen(m.startedAtMillis)}", "Share / print report")
+                                shareFile(context, pdf, "application/pdf", "ECG report ${formatWhen(m.startedAtMillis)}", "Share report")
                             }
                         },
                         modifier = Modifier.weight(1f),
-                    ) { Text("PDF report") }
+                    ) { Text("Share") }
+                    OutlinedButton(onClick = { confirmDelete = true }, modifier = Modifier.weight(1f)) { Text("Delete") }
                 }
-                OutlinedButton(onClick = { confirmDelete = true }) { Text("Delete") }
                 Text(
                     buildString {
                         append("Signal good ${(m.goodSignalFraction * 100).toInt()}% of the time")
@@ -310,6 +340,13 @@ private fun median(x: FloatArray, from: Int, to: Int): Float {
 
 fun formatWhen(ms: Long): String =
     DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(ms))
+
+private fun writeTo(context: android.content.Context, uri: android.net.Uri?, file: File?) {
+    if (uri == null || file == null) return
+    runCatching {
+        context.contentResolver.openOutputStream(uri)?.use { out -> file.inputStream().use { it.copyTo(out) } }
+    }
+}
 
 private fun shareFile(context: android.content.Context, file: File, mime: String, subject: String, chooser: String) {
     val uri = FileProvider.getUriForFile(context, "${context.packageName}.files", file)
