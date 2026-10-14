@@ -205,7 +205,7 @@ class RecordingStore(context: Context) {
     }
 
     /** Zips several recordings together with a summary.csv index, for bulk export. */
-    fun bulkExport(ids: List<String>): File {
+    fun bulkExport(ids: List<String>, measurements: List<Measurement> = emptyList()): File {
         shareDir.mkdirs()
         val zip = File(shareDir, "openekg-export-${ids.size}.zip")
         val metas = ids.mapNotNull { runCatching { readMeta(it) }.getOrNull() }
@@ -213,6 +213,11 @@ class RecordingStore(context: Context) {
             zos.putNextEntry(ZipEntry("summary.csv"))
             zos.write(summaryCsv(metas).toByteArray())
             zos.closeEntry()
+            if (measurements.isNotEmpty()) {
+                zos.putNextEntry(ZipEntry("health_log.csv"))
+                zos.write(healthLogCsv(measurements).toByteArray())
+                zos.closeEntry()
+            }
             metas.forEach { m ->
                 dir(m.id).listFiles().orEmpty().sortedBy { it.name }.forEach { f ->
                     zos.putNextEntry(ZipEntry("${m.id}/${f.name}"))
@@ -226,17 +231,45 @@ class RecordingStore(context: Context) {
 
     fun summaryCsv(metas: List<RecordingMeta>): String {
         fun esc(s: String) = if (s.any { it == ',' || it == '"' || it == '\n' }) "\"${s.replace("\"", "\"\"")}\"" else s
-        val sb = StringBuilder("id,started_at,heart_rate_bpm,reliable,duration_s,good_fraction,tags,ratings,notes\n")
+        fun num(d: Double?) = d?.let { "%.1f".format(Locale.US, it) } ?: ""
+        val sb = StringBuilder(
+            "id,started_at,heart_rate_bpm,reliable,rhythm,duration_s,good_fraction,tags,ratings,notes," +
+                "age,sex,height_cm,weight_kg,bmi,systolic,diastolic,cholesterol_mgdl,blood_sugar_mgdl,medications,med_allergies\n")
         metas.sortedBy { it.startedAtMillis }.forEach { m ->
+            val h = m.health
             sb.append(m.id).append(',')
                 .append(RecordingMeta.isoFormat().format(Date(m.startedAtMillis))).append(',')
-                .append(m.heartRateBpm?.let { "%.1f".format(Locale.US, it) } ?: "").append(',')
+                .append(num(m.heartRateBpm)).append(',')
                 .append(m.heartRateReliable).append(',')
+                .append(esc(m.rhythm)).append(',')
                 .append("%.1f".format(Locale.US, m.durationSec)).append(',')
                 .append("%.2f".format(Locale.US, m.goodSignalFraction)).append(',')
                 .append(esc(m.tags.joinToString(";"))).append(',')
                 .append(esc(m.ratings.entries.joinToString(";") { "${it.key}=${it.value}" })).append(',')
-                .append(esc(m.notes)).append('\n')
+                .append(esc(m.notes)).append(',')
+                .append(h?.ageYears?.toString() ?: "").append(',')
+                .append(esc(h?.sex ?: "")).append(',')
+                .append(num(h?.heightCm)).append(',')
+                .append(num(h?.weightKg)).append(',')
+                .append(num(h?.bmi)).append(',')
+                .append(h?.systolic?.toString() ?: "").append(',')
+                .append(h?.diastolic?.toString() ?: "").append(',')
+                .append(num(h?.cholesterol)).append(',')
+                .append(num(h?.bloodSugar)).append(',')
+                .append(esc(h?.medications?.joinToString(";") ?: "")).append(',')
+                .append(esc(h?.medAllergies?.joinToString(";") ?: "")).append('\n')
+        }
+        return sb.toString()
+    }
+
+    /** CSV of the full measurement log, for bulk export. */
+    fun healthLogCsv(measurements: List<Measurement>): String {
+        val sb = StringBuilder("time,type,value,unit\n")
+        measurements.sortedBy { it.timeMs }.forEach { m ->
+            sb.append(RecordingMeta.isoFormat().format(Date(m.timeMs))).append(',')
+                .append(m.type.name).append(',')
+                .append("%.2f".format(Locale.US, m.value)).append(',')
+                .append(m.type.unit).append('\n')
         }
         return sb.toString()
     }

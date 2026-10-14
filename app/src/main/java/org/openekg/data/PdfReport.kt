@@ -87,6 +87,11 @@ object PdfReport {
         if (m.rhythm != "Unclassified") {
             c.drawText("Rhythm (experimental, not a diagnosis): ${m.rhythm}", MARGIN, y, body); y += 13
         }
+        m.health?.takeIf { !it.isEmpty }?.let { h ->
+            for (line in wrap("Patient: ${h.summaryLine()}", 95)) { c.drawText(line, MARGIN, y, body); y += 12 }
+            if (h.medications.isNotEmpty()) { c.drawText("Medications: ${h.medications.joinToString(", ")}", MARGIN, y, body); y += 12 }
+            if (h.medAllergies.isNotEmpty()) { c.drawText("Allergies: ${h.medAllergies.joinToString(", ")}", MARGIN, y, body); y += 12 }
+        }
         c.drawText("25 mm/s · 10 mm/mV · ${m.filters}", MARGIN, y, body)
         return y + 8
     }

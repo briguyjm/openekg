@@ -56,6 +56,7 @@ import kotlinx.coroutines.launch
 import org.openekg.EcgViewModel
 import org.openekg.Screen
 import org.openekg.data.RecordingMeta
+import org.openekg.data.summaryLine
 import org.openekg.ui.theme.LocalEcgColors
 import java.io.File
 import java.text.DateFormat
@@ -212,6 +213,10 @@ fun DetailScreen(vm: EcgViewModel, id: String) {
                     },
                 )
                 RhythmLabel(m.rhythm)
+                m.health?.takeIf { !it.isEmpty }?.let {
+                    Text(it.summaryLine(), style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
                 if (!m.heartRateReliable) {
                     Text(
                         "⚠ Signal was weak or interrupted (${(m.goodSignalFraction * 100).toInt()}% good). " +

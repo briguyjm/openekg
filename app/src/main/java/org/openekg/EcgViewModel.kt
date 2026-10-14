@@ -174,7 +174,7 @@ class EcgViewModel(app: Application) : AndroidViewModel(app) {
     fun knownTags(): List<String> =
         _recordings.value.flatMap { it.tags }.distinct().sorted()
 
-    suspend fun bulkExport(ids: List<String>): File = withContext(Dispatchers.IO) { store.bulkExport(ids) }
+    suspend fun bulkExport(ids: List<String>): File = withContext(Dispatchers.IO) { store.bulkExport(ids, _measurements.value) }
 
     suspend fun insightsPdf(metas: List<RecordingMeta>): File = withContext(Dispatchers.IO) {
         org.openekg.data.PdfReport.buildInsightsReport(getApplication(), metas,

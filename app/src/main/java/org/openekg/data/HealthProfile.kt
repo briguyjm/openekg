@@ -5,6 +5,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.util.Calendar
+import kotlin.math.roundToInt
 
 /** Identity and current medication/allergy lists; changes rarely. Stored as a singleton. */
 data class Profile(
@@ -68,6 +69,7 @@ data class HealthSnapshot(
     val bloodSugar: Double?,
     val medications: List<String>,
     val medAllergies: List<String>,
+    val imperial: Boolean = true,
 ) {
     val isEmpty get() = ageYears == null && sex.isNullOrBlank() && heightCm == null && weightKg == null &&
         bmi == null && systolic == null && cholesterol == null && bloodSugar == null &&
@@ -85,6 +87,7 @@ data class HealthSnapshot(
         put("blood_sugar_mgdl", bloodSugar ?: JSONObject.NULL)
         put("medications", JSONArray(medications))
         put("med_allergies", JSONArray(medAllergies))
+        put("imperial", imperial)
     }
 
     companion object {
@@ -101,6 +104,7 @@ data class HealthSnapshot(
                 bloodSugar = it.optDoubleOrNull("blood_sugar_mgdl"),
                 medications = it.optJSONArray("medications").toStringList(),
                 medAllergies = it.optJSONArray("med_allergies").toStringList(),
+                imperial = it.optBoolean("imperial", true),
             )
         }
     }
@@ -161,8 +165,32 @@ fun healthSnapshot(profile: Profile, measurements: List<Measurement>, atMs: Long
         bloodSugar = latestMeasure(measurements, MeasureType.BLOOD_SUGAR, atMs),
         medications = profile.medications,
         medAllergies = profile.medAllergies,
+        imperial = profile.imperial,
     )
 }
+
+private const val LB_PER_KG = 2.2046226
+
+fun formatWeight(kg: Double, imperial: Boolean): String =
+    if (imperial) "${(kg * LB_PER_KG).roundToInt()} lb" else "%.1f kg".format(kg)
+
+fun formatHeight(cm: Double, imperial: Boolean): String {
+    if (!imperial) return "${cm.roundToInt()} cm"
+    val totalIn = (cm / 2.54).roundToInt()
+    return "${totalIn / 12}'${totalIn % 12}\""
+}
+
+/** One-line patient summary for reports, in the snapshot's units. */
+fun HealthSnapshot.summaryLine(): String = buildList {
+    ageYears?.let { add("age $it") }
+    sex?.takeIf { it.isNotBlank() }?.let { add(it.lowercase()) }
+    heightCm?.let { add(formatHeight(it, imperial)) }
+    weightKg?.let { add(formatWeight(it, imperial)) }
+    bmi?.let { add("BMI %.1f (%s)".format(it, bmiCategory(it))) }
+    if (systolic != null && diastolic != null) add("BP $systolic/$diastolic")
+    cholesterol?.let { add("chol ${it.roundToInt()}") }
+    bloodSugar?.let { add("glucose ${it.roundToInt()}") }
+}.joinToString(" · ")
 
 fun ageYears(birthMs: Long, atMs: Long): Int {
     val b = Calendar.getInstance().apply { timeInMillis = birthMs }

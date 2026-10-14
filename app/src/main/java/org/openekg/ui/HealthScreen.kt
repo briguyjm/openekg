@@ -40,6 +40,8 @@ import org.openekg.data.Profile
 import org.openekg.data.ageYears
 import org.openekg.data.bmiCategory
 import org.openekg.data.bmiOf
+import org.openekg.data.formatHeight
+import org.openekg.data.formatWeight
 import java.text.DateFormat
 import java.util.Calendar
 import java.util.Date
@@ -228,15 +230,6 @@ private fun fieldLabel(type: MeasureType, imperial: Boolean) = when (type) {
     MeasureType.WEIGHT -> if (imperial) "Weight (lb)" else "Weight (kg)"
     MeasureType.HEIGHT -> "Height (cm)"
     else -> "${type.label} (${type.unit})"
-}
-
-fun formatWeight(kg: Double, imperial: Boolean) =
-    if (imperial) "${(kg * LB_PER_KG).roundToInt()} lb" else "%.1f kg".format(kg)
-
-fun formatHeight(cm: Double, imperial: Boolean): String {
-    if (!imperial) return "${cm.roundToInt()} cm"
-    val totalIn = (cm / 2.54).roundToInt()
-    return "${totalIn / 12}'${totalIn % 12}\""
 }
 
 private fun formatMeasure(m: Measurement, imperial: Boolean) = when (m.type) {

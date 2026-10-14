@@ -51,6 +51,9 @@ import kotlinx.coroutines.launch
 import org.openekg.EcgViewModel
 import org.openekg.Screen
 import org.openekg.data.Insights
+import org.openekg.data.Measurement
+import org.openekg.data.MeasureType
+import org.openekg.data.bmiOf
 import org.openekg.ui.theme.LocalEcgColors
 import java.text.DateFormat
 import java.util.Date
@@ -63,6 +66,8 @@ private data class Pt(val x: Long, val y: Double, val id: String?, val color: Co
 @Composable
 fun InsightsScreen(vm: EcgViewModel) {
     val all by vm.recordings.collectAsState()
+    val measures by vm.measurements.collectAsState()
+    val profile by vm.profile.collectAsState()
     var tag by remember { mutableStateOf<String?>(null) }
     var periodDays by remember { mutableStateOf(0) }           // 0 = all time
     var grouping by remember { mutableStateOf(Grouping.RECORDING) }
@@ -233,8 +238,87 @@ fun InsightsScreen(vm: EcgViewModel) {
             qs.forEach { q -> QuestionnaireCard(q) }
         }
 
+        VitalsSection(measures, profile.imperial)
+
         Text("Insights are for personal interest only and are not a medical assessment.",
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+@Composable
+private fun VitalsSection(measures: List<Measurement>, imperial: Boolean) {
+    if (measures.isEmpty()) return
+    val heights = measures.filter { it.type == MeasureType.HEIGHT }.sortedBy { it.timeMs }
+    fun heightAt(t: Long) = heights.lastOrNull { it.timeMs <= t }?.value ?: heights.firstOrNull()?.value
+    fun seriesOf(type: MeasureType, conv: (Double) -> Double = { it }) =
+        measures.filter { it.type == type }.sortedBy { it.timeMs }.map { it.timeMs to conv(it.value) }
+    val weight = seriesOf(MeasureType.WEIGHT) { if (imperial) it * 2.2046226 else it }
+    val bmi = measures.filter { it.type == MeasureType.WEIGHT }.sortedBy { it.timeMs }
+        .mapNotNull { w -> bmiOf(heightAt(w.timeMs), w.value)?.let { w.timeMs to it } }
+    val sys = seriesOf(MeasureType.SYSTOLIC); val dia = seriesOf(MeasureType.DIASTOLIC)
+    val chol = seriesOf(MeasureType.CHOLESTEROL); val sugar = seriesOf(MeasureType.BLOOD_SUGAR)
+
+    if (weight.isEmpty() && bmi.isEmpty() && sys.isEmpty() && chol.isEmpty() && sugar.isEmpty()) return
+    Section("Vitals over time")
+    VitalCard("Weight (${if (imperial) "lb" else "kg"})", weight)
+    VitalCard("BMI", bmi)
+    VitalCard("Blood pressure (mmHg)", sys, dia)
+    VitalCard("Cholesterol (mg/dL)", chol)
+    VitalCard("Blood sugar (mg/dL)", sugar)
+}
+
+@Composable
+private fun VitalCard(title: String, series: List<Pair<Long, Double>>, series2: List<Pair<Long, Double>> = emptyList()) {
+    if (series.isEmpty()) return
+    val c1 = MaterialTheme.colorScheme.primary
+    val c2 = MaterialTheme.colorScheme.tertiary
+    Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(12.dp)) {
+            Row {
+                Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                val last = series.last().second
+                val latest = if (series2.isNotEmpty()) "${last.roundToInt()}/${series2.last().second.roundToInt()}"
+                else if (last % 1.0 == 0.0) "${last.roundToInt()}" else "%.1f".format(last)
+                Text(latest, style = MaterialTheme.typography.titleSmall, color = c1)
+            }
+            if (series.size >= 2 || series2.size >= 2) {
+                MiniTrend(series, series2, c1, c2, Modifier.fillMaxWidth().height(110.dp))
+            } else {
+                Text("Add more readings to see a trend.", style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+    }
+}
+
+@Composable
+private fun MiniTrend(s1: List<Pair<Long, Double>>, s2: List<Pair<Long, Double>>, c1: Color, c2: Color, modifier: Modifier) {
+    val grid = MaterialTheme.colorScheme.outlineVariant
+    val axis = MaterialTheme.colorScheme.onSurfaceVariant
+    Canvas(modifier) {
+        val all = s1 + s2
+        val lo = all.minOf { it.second }; val hi = all.maxOf { it.second }
+        val yspan = (hi - lo).coerceAtLeast(1.0)
+        val tMin = all.minOf { it.first }; val tMax = all.maxOf { it.first }
+        val tspan = (tMax - tMin).coerceAtLeast(1L)
+        val padL = 30f; val padB = 14f
+        fun px(t: Long) = padL + (size.width - padL) * (t - tMin).toFloat() / tspan
+        fun py(v: Double) = (size.height - padB) * (1 - (v - lo) / yspan).toFloat()
+        val axisPaint = Paint().apply { color = axis.toArgb(); textSize = 18f; isAntiAlias = true }
+        listOf(lo, (lo + hi) / 2, hi).forEach { v ->
+            val y = py(v); drawLine(grid, Offset(padL, y), Offset(size.width, y), 1f)
+            label(if (v % 1.0 == 0.0) "${v.roundToInt()}" else "%.1f".format(v), 0f, y + 5f, axisPaint)
+        }
+        label(fmtShort(tMin), padL, size.height, axisPaint)
+        val end = fmtShort(tMax); label(end, size.width - axisPaint.measureText(end), size.height, axisPaint)
+        fun draw(s: List<Pair<Long, Double>>, col: Color) {
+            if (s.size < 2) { if (s.size == 1) drawCircle(col, 3f, Offset(px(s[0].first), py(s[0].second))); return }
+            val path = Path()
+            s.forEachIndexed { i, p -> val x = px(p.first); val y = py(p.second); if (i == 0) path.moveTo(x, y) else path.lineTo(x, y) }
+            drawPath(path, col, style = Stroke(width = 2.5f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+            s.forEach { drawCircle(col, 3f, Offset(px(it.first), py(it.second))) }
+        }
+        draw(s1, c1); draw(s2, c2)
     }
 }
 
