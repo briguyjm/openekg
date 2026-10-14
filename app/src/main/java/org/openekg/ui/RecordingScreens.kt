@@ -5,6 +5,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
@@ -17,6 +18,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -131,6 +133,10 @@ fun RecordingsScreen(vm: EcgViewModel) {
                                 color = if (m.heartRateReliable) MaterialTheme.colorScheme.onSurfaceVariant
                                     else MaterialTheme.colorScheme.error,
                             )
+                            if (m.rhythm != "Unclassified") {
+                                Text(m.rhythm, style = MaterialTheme.typography.labelMedium,
+                                    color = rhythmColor(m.rhythm))
+                            }
                             if (m.tags.isNotEmpty()) {
                                 Text(m.tags.joinToString(" · "), style = MaterialTheme.typography.labelMedium,
                                     color = MaterialTheme.colorScheme.primary)
@@ -205,6 +211,7 @@ fun DetailScreen(vm: EcgViewModel, id: String) {
                         append(" · ${m.rPeaks.size} beats · ${"%.1f".format(Locale.US, m.durationSec)} s")
                     },
                 )
+                RhythmLabel(m.rhythm)
                 if (!m.heartRateReliable) {
                     Text(
                         "⚠ Signal was weak or interrupted (${(m.goodSignalFraction * 100).toInt()}% good). " +
@@ -285,6 +292,36 @@ fun DetailScreen(vm: EcgViewModel, id: String) {
             text = { Text("This removes the ECG data and audio from this phone.") },
             confirmButton = { TextButton(onClick = { confirmDelete = false; vm.delete(id) }) { Text("Delete") } },
             dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } },
+        )
+    }
+}
+
+@Composable
+private fun rhythmColor(rhythm: String): androidx.compose.ui.graphics.Color {
+    val c = LocalEcgColors.current
+    return when (rhythm) {
+        "Normal sinus rhythm" -> c.good
+        "Bradycardia", "Tachycardia" -> c.fair
+        "Possible AFib" -> MaterialTheme.colorScheme.error
+        else -> MaterialTheme.colorScheme.onSurfaceVariant
+    }
+}
+
+@Composable
+private fun RhythmLabel(rhythm: String) {
+    if (rhythm == "Unclassified") return
+    val experimental = rhythm == "Possible AFib"
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(10.dp).clip(androidx.compose.foundation.shape.CircleShape).background(rhythmColor(rhythm)))
+            Spacer(Modifier.width(8.dp))
+            Text(rhythm, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, color = rhythmColor(rhythm))
+        }
+        Text(
+            if (experimental)
+                "Experimental rhythm hint from beat timing — not a diagnosis. Discuss any concern with a clinician."
+            else "Automatic rhythm estimate from heart rate — not a diagnosis.",
+            style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
 }

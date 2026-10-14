@@ -177,6 +177,22 @@ fun InsightsScreen(vm: EcgViewModel) {
             } }
         }
 
+        // Rhythm breakdown
+        val rhythms = d.rhythmCounts.filter { it.first != "Unclassified" }
+        if (rhythms.isNotEmpty()) {
+            Section("Rhythm (experimental — not a diagnosis)")
+            Card(Modifier.fillMaxWidth()) { Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                val maxC = rhythms.maxOf { it.second }
+                rhythms.forEach { (label, n) ->
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(label, Modifier.width(140.dp), style = MaterialTheme.typography.bodyMedium)
+                        Bar(n.toFloat() / maxC, Modifier.weight(1f).height(16.dp))
+                        Text("  $n", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            } }
+        }
+
         // Tags
         if (d.tagStats.isNotEmpty()) {
             Section("By tag")

@@ -19,6 +19,7 @@ import org.openekg.dsp.DemodStats
 import org.openekg.dsp.FloatSink
 import org.openekg.dsp.FmDemodulator
 import org.openekg.dsp.QrsDetector
+import org.openekg.dsp.RhythmClassifier
 import org.openekg.dsp.SignalQuality
 import java.io.File
 import java.util.Locale
@@ -213,6 +214,7 @@ class EcgEngine(
                 val goodFraction = if (windows > 0) goodWindows.toDouble() / windows else 0.0
                 val usableBeats = peaks.count { it in keep.indices && keep[it] }
                 val reliable = hr != null && goodFraction >= 0.5 && usableBeats >= 5
+                val rhythm = RhythmClassifier.classify(peaks, fsOut, keep, reliable).rhythm.label
                 if (!reliable) {
                     Log.i(TAG, "recording ${r.id}: quality low (good ${(goodFraction * 100).toInt()}%, " +
                         "$usableBeats usable beats) — heart rate flagged unreliable")
@@ -234,6 +236,7 @@ class EcgEngine(
                     heartRateReliable = reliable,
                     qualityCodes = downsampleQuality(perSample, (fsOut * QUALITY_WINDOW_SEC).roundToInt()),
                     qualityWindowSec = QUALITY_WINDOW_SEC,
+                    rhythm = rhythm,
                     hasAudio = r.wav != null,
                     audioSampleRate = cap.sampleRate,
                     decoderLatencySec = r.latency,

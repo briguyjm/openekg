@@ -33,6 +33,7 @@ object Insights {
         val perDay: List<Bucket>,         // daily buckets ascending (count = recordings, avgHr = reliable)
         val perWeek: List<Bucket>,        // weekly buckets ascending
         val histogram: List<Bin>,         // HR distribution, 5-bpm bins
+        val rhythmCounts: List<Pair<String, Int>>,   // rhythm label -> count, most common first
         val tagStats: List<TagStat>,      // most used first
         val questionnaireStats: List<QStat>,
     )
@@ -79,6 +80,7 @@ object Insights {
             perDay = bucketByDay(metas, zone),
             perWeek = bucketByWeek(metas, zone),
             histogram = histogram(hrs),
+            rhythmCounts = metas.groupingBy { it.rhythm }.eachCount().toList().sortedByDescending { it.second },
             tagStats = tagStats,
             questionnaireStats = qStats,
         )

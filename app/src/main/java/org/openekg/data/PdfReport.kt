@@ -84,6 +84,9 @@ object PdfReport {
             "   ·   Lead I   ·   signal ${(m.goodSignalFraction * 100).toInt()}% good",
             MARGIN + 70, y, body)
         y += 14
+        if (m.rhythm != "Unclassified") {
+            c.drawText("Rhythm (experimental, not a diagnosis): ${m.rhythm}", MARGIN, y, body); y += 13
+        }
         c.drawText("25 mm/s · 10 mm/mV · ${m.filters}", MARGIN, y, body)
         return y + 8
     }
@@ -240,6 +243,14 @@ object PdfReport {
             section(p, "Heart-rate distribution"); p.ensure(110f)
             drawHistogram(p.c, MARGIN, p.y, PAGE_W - 2 * MARGIN, 90f, d.histogram)
             p.y += 100
+        }
+        val rhythms = d.rhythmCounts.filter { it.first != "Unclassified" }
+        if (rhythms.isNotEmpty()) {
+            section(p, "Rhythm (experimental — not a diagnosis)")
+            rhythms.forEach { (label, n) ->
+                p.ensure(14f)
+                p.c.drawText("$label: $n", MARGIN, p.y + 10, paint(10f, Color.DKGRAY)); p.y += 14
+            }
         }
         if (d.tagStats.isNotEmpty()) {
             section(p, "By tag")
