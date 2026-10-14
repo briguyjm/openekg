@@ -11,6 +11,7 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -49,6 +50,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -281,6 +284,7 @@ fun DetailScreen(vm: EcgViewModel, id: String) {
                 }
             }
         }
+        item { MedianBeatCard(data.filtered, fs, m.rPeaks) }
         item {
             Column(Modifier.padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -356,6 +360,37 @@ private fun RhythmLabel(rhythm: String) {
             else "Automatic rhythm estimate from heart rate — not a diagnosis.",
             style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+    }
+}
+
+@Composable
+private fun MedianBeatCard(sig: FloatArray, fs: Int, peaks: IntArray) {
+    val r = remember(sig) { org.openekg.dsp.MedianBeat.compute(sig, fs, peaks) } ?: return
+    val colors = LocalEcgColors.current
+    Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Average beat (${r.beats} beats)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            Canvas(Modifier.fillMaxWidth().height(170.dp).clip(RoundedCornerShape(6.dp))
+                .semantics { contentDescription = "Averaged ECG beat" }) {
+                drawEcg(r.beat, 0, r.beat.size, fs, r.beat.size.toFloat() / fs, colors, baselineMv = 0f)
+            }
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                Metric("R amplitude", r.rAmpMv?.let { "%.2f mV".format(it) })
+                Metric("QRS", r.qrsMs?.let { "${it.toInt()} ms" })
+                Metric("QT (approx)", r.qtMs?.let { "${it.toInt()} ms" })
+                Metric("QTc (approx)", r.qtcMs?.let { "${it.toInt()} ms" })
+            }
+            Text("Intervals are rough estimates from the averaged beat, not a diagnosis.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+@Composable
+private fun Metric(label: String, value: String?) {
+    Column {
+        Text(value ?: "—", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+        Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
