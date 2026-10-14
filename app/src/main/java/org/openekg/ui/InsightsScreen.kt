@@ -257,9 +257,9 @@ private fun VitalsSection(measures: List<Measurement>, imperial: Boolean) {
         .mapNotNull { w -> bmiOf(heightAt(w.timeMs), w.value)?.let { w.timeMs to it } }
     val sys = seriesOf(MeasureType.SYSTOLIC); val dia = seriesOf(MeasureType.DIASTOLIC)
     val chol = seriesOf(MeasureType.CHOLESTEROL); val hdl = seriesOf(MeasureType.HDL); val ldl = seriesOf(MeasureType.LDL)
-    val sugar = seriesOf(MeasureType.BLOOD_SUGAR)
+    val trig = seriesOf(MeasureType.TRIGLYCERIDES); val sugar = seriesOf(MeasureType.BLOOD_SUGAR)
 
-    if (listOf(weight, bmi, sys, chol, hdl, ldl, sugar).all { it.isEmpty() }) return
+    if (listOf(weight, bmi, sys, chol, hdl, ldl, trig, sugar).all { it.isEmpty() }) return
     Section("Vitals over time")
     VitalCard("Weight (${if (imperial) "lb" else "kg"})", weight)
     VitalCard("BMI", bmi)
@@ -267,6 +267,7 @@ private fun VitalsSection(measures: List<Measurement>, imperial: Boolean) {
     VitalCard("Total cholesterol (mg/dL)", chol)
     VitalCard("HDL cholesterol (mg/dL)", hdl)
     VitalCard("LDL cholesterol (mg/dL)", ldl)
+    VitalCard("Triglycerides (mg/dL)", trig)
     VitalCard("Blood sugar (mg/dL)", sugar)
 }
 

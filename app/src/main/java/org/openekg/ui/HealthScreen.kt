@@ -110,13 +110,15 @@ fun HealthScreen(vm: EcgViewModel) {
                 val sys = latest(MeasureType.SYSTOLIC); val dia = latest(MeasureType.DIASTOLIC)
                 VitalRow("Blood pressure", if (sys != null && dia != null) "${sys.value.roundToInt()}/${dia.value.roundToInt()} mmHg" else null,
                     sys?.timeMs) { dialog = MeasureType.SYSTOLIC }
-                val total = latest(MeasureType.CHOLESTEROL); val hdl = latest(MeasureType.HDL); val ldl = latest(MeasureType.LDL)
+                val total = latest(MeasureType.CHOLESTEROL); val hdl = latest(MeasureType.HDL)
+                val ldl = latest(MeasureType.LDL); val trig = latest(MeasureType.TRIGLYCERIDES)
                 val cholText = listOfNotNull(
                     total?.let { "total ${it.value.roundToInt()}" },
                     hdl?.let { "HDL ${it.value.roundToInt()}" },
                     ldl?.let { "LDL ${it.value.roundToInt()}" },
+                    trig?.let { "trig ${it.value.roundToInt()}" },
                 ).joinToString(" · ").ifEmpty { null }?.plus(" mg/dL")
-                VitalRow("Cholesterol", cholText, listOfNotNull(total, hdl, ldl).maxByOrNull { it.timeMs }?.timeMs) { dialog = MeasureType.CHOLESTEROL }
+                VitalRow("Lipid panel", cholText, listOfNotNull(total, hdl, ldl, trig).maxByOrNull { it.timeMs }?.timeMs) { dialog = MeasureType.CHOLESTEROL }
                 val bs = latest(MeasureType.BLOOD_SUGAR)
                 VitalRow("Blood sugar", bs?.let { "${it.value.roundToInt()} mg/dL" }, bs?.timeMs) { dialog = MeasureType.BLOOD_SUGAR }
             }
@@ -150,7 +152,7 @@ fun HealthScreen(vm: EcgViewModel) {
 
     dialog?.let { type -> AddMeasureDialog(type, imperial, onDismiss = { dialog = null },
         onAddBp = { s, d -> vm.addBloodPressure(s, d); dialog = null },
-        onAddCholesterol = { t, h, l -> vm.addCholesterol(t, h, l); dialog = null },
+        onAddCholesterol = { t, h, l, g -> vm.addCholesterol(t, h, l, g); dialog = null },
         onAdd = { v -> vm.addMeasurement(type, v); dialog = null }) }
 }
 
@@ -189,10 +191,11 @@ private fun EditableList(title: String, items: List<String>, onAdd: (String) -> 
 
 @Composable
 private fun AddMeasureDialog(type: MeasureType, imperial: Boolean, onDismiss: () -> Unit,
-                            onAddBp: (Double, Double) -> Unit, onAddCholesterol: (Double?, Double?, Double?) -> Unit, onAdd: (Double) -> Unit) {
+                            onAddBp: (Double, Double) -> Unit, onAddCholesterol: (Double?, Double?, Double?, Double?) -> Unit, onAdd: (Double) -> Unit) {
     var a by remember { mutableStateOf("") }
     var b by remember { mutableStateOf("") }
     var cc by remember { mutableStateOf("") }
+    var dd by remember { mutableStateOf("") }
     val bp = type == MeasureType.SYSTOLIC
     val chol = type == MeasureType.CHOLESTEROL
     val height = type == MeasureType.HEIGHT
@@ -211,6 +214,7 @@ private fun AddMeasureDialog(type: MeasureType, imperial: Boolean, onDismiss: ()
                         NumField(a, { a = it }, "Total")
                         NumField(b, { b = it }, "HDL")
                         NumField(cc, { cc = it }, "LDL")
+                        NumField(dd, { dd = it }, "Triglycerides")
                     }
                     height && imperial -> {
                         NumField(a, { a = it }, "Feet")
@@ -222,10 +226,10 @@ private fun AddMeasureDialog(type: MeasureType, imperial: Boolean, onDismiss: ()
         },
         confirmButton = {
             TextButton(onClick = {
-                val av = a.toDoubleOrNull(); val bv = b.toDoubleOrNull(); val cv = cc.toDoubleOrNull()
+                val av = a.toDoubleOrNull(); val bv = b.toDoubleOrNull(); val cv = cc.toDoubleOrNull(); val dv = dd.toDoubleOrNull()
                 when {
                     bp -> if (av != null && bv != null) onAddBp(av, bv)
-                    chol -> if (av != null || bv != null || cv != null) onAddCholesterol(av, bv, cv)
+                    chol -> if (av != null || bv != null || cv != null || dv != null) onAddCholesterol(av, bv, cv, dv)
                     height && imperial -> if (av != null) onAdd(((av * 12) + (bv ?: 0.0)) * 2.54)   // ft/in -> cm
                     height -> if (av != null) onAdd(av)                                             // cm
                     type == MeasureType.WEIGHT && imperial -> if (av != null) onAdd(av / LB_PER_KG) // lb -> kg

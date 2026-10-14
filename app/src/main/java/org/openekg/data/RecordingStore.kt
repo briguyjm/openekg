@@ -234,7 +234,7 @@ class RecordingStore(context: Context) {
         fun num(d: Double?) = d?.let { "%.1f".format(Locale.US, it) } ?: ""
         val sb = StringBuilder(
             "id,started_at,heart_rate_bpm,reliable,rhythm,duration_s,good_fraction,tags,ratings,notes," +
-                "age,sex,height_cm,weight_kg,bmi,systolic,diastolic,cholesterol_mgdl,hdl_mgdl,ldl_mgdl,blood_sugar_mgdl,medications,med_allergies\n")
+                "age,sex,height_cm,weight_kg,bmi,systolic,diastolic,cholesterol_mgdl,hdl_mgdl,ldl_mgdl,triglycerides_mgdl,blood_sugar_mgdl,medications,med_allergies\n")
         metas.sortedBy { it.startedAtMillis }.forEach { m ->
             val h = m.health
             sb.append(m.id).append(',')
@@ -257,6 +257,7 @@ class RecordingStore(context: Context) {
                 .append(num(h?.cholesterol)).append(',')
                 .append(num(h?.hdl)).append(',')
                 .append(num(h?.ldl)).append(',')
+                .append(num(h?.triglycerides)).append(',')
                 .append(num(h?.bloodSugar)).append(',')
                 .append(esc(h?.medications?.joinToString(";") ?: "")).append(',')
                 .append(esc(h?.medAllergies?.joinToString(";") ?: "")).append('\n')
