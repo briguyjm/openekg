@@ -109,19 +109,19 @@ fun AnnotateScreen(vm: EcgViewModel, id: String, afterRecording: Boolean) {
             ) { Text("Add") }
         }
 
-        if (settings.questionnaireItems.isNotEmpty()) {
-            SectionTitle("How were you feeling?")
-            Text("Tap a number (1 low → 5 high), or leave blank to skip.",
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            settings.questionnaireItems.forEach { q -> RatingRow(q, ratings) }
-        }
-
         SectionTitle("Notes / symptoms")
         OutlinedTextField(
             value = notes, onValueChange = { notes = it },
             placeholder = { Text("e.g. felt palpitations, after coffee…") },
             modifier = Modifier.fillMaxWidth(), minLines = 2,
         )
+
+        if (settings.questionnaireItems.isNotEmpty()) {
+            SectionTitle("How were you feeling?")
+            Text("Tap a number (1 low → 5 high), or leave blank to skip.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            settings.questionnaireItems.forEach { q -> RatingRow(q, ratings) }
+        }
 
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Button(onClick = { save(withRatings = true) }, Modifier.weight(1f)) { Text("Save") }
