@@ -56,4 +56,21 @@ class InsightsTest {
         assertNull(Insights.pearson(listOf(1 to 60.0, 1 to 70.0, 1 to 80.0)))  // no x variance
         assertNull(Insights.pearson(listOf(1 to 60.0, 2 to 70.0)))              // <3 points
     }
+
+    @Test fun medianStdHistogramAndResting() {
+        val d = Insights.summarize(listOf(
+            meta(60.0, tags = listOf("Resting")), meta(62.0, tags = listOf("Resting")),
+            meta(70.0), meta(90.0),
+        ))
+        assertEquals(66.0, d.medianHr!!, 1e-9)                 // median of 60,62,70,90
+        assertTrue("std should be positive", d.stdHr!! > 0)
+        assertEquals(61.0, d.restingHr!!, 1e-9)                // median of the two Resting (60,62)
+        assertEquals(4, d.histogram.sumOf { it.count })        // every reliable HR lands in a bin
+    }
+
+    @Test fun trendPointsCarryRecordingId() {
+        val m = meta(72.0)
+        val d = Insights.summarize(listOf(m))
+        assertEquals(m.id, d.hrTrend.single().id)
+    }
 }

@@ -1,6 +1,8 @@
 package org.openekg.ui
 
+import android.graphics.Paint
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,22 +16,32 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Card
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import org.openekg.EcgViewModel
+import org.openekg.Screen
 import org.openekg.data.Insights
 import org.openekg.ui.theme.LocalEcgColors
 import java.text.DateFormat
@@ -37,81 +49,141 @@ import java.util.Date
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
+private enum class Grouping(val label: String) { RECORDING("Per reading"), DAY("Daily"), WEEK("Weekly") }
+private data class Pt(val x: Long, val y: Double, val id: String?)
+
 @Composable
 fun InsightsScreen(vm: EcgViewModel) {
-    val list by vm.recordings.collectAsState()
-    val d = remember(list) { Insights.summarize(list) }
+    val all by vm.recordings.collectAsState()
+    var tag by remember { mutableStateOf<String?>(null) }
+    var periodDays by remember { mutableStateOf(0) }           // 0 = all time
+    var grouping by remember { mutableStateOf(Grouping.RECORDING) }
+    val tags = remember(all) { Insights.tags(all) }
 
-    if (d.count == 0) {
+    if (all.isEmpty()) {
         Box(Modifier.fillMaxSize().padding(32.dp), contentAlignment = Alignment.Center) {
             Text("Record a few ECGs to see insights.", color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         return
     }
 
+    val filtered = remember(all, tag, periodDays) {
+        val cutoff = if (periodDays == 0) Long.MIN_VALUE else System.currentTimeMillis() - periodDays * 86_400_000L
+        all.filter { m -> (tag == null || tag in m.tags) && m.startedAtMillis >= cutoff }
+    }
+    val d = remember(filtered) { Insights.summarize(filtered) }
+
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        // Summary tiles
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Tile("${d.count}", "recordings")
-            Tile(d.avgHr?.let { "${it.roundToInt()}" } ?: "—", "avg bpm")
-            Tile(if (d.minHr != null && d.maxHr != null) "${d.minHr.roundToInt()}–${d.maxHr.roundToInt()}" else "—", "bpm range")
-            Tile("${(d.reliableFraction * 100).roundToInt()}%", "reliable")
+        // Filters
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf(0 to "All time", 7 to "7d", 30 to "30d", 90 to "90d").forEach { (days, lbl) ->
+                FilterChip(selected = periodDays == days, onClick = { periodDays = days }, label = { Text(lbl) })
+            }
         }
-        d.firstMs?.let { first ->
-            Text("From ${fmtDate(first)} to ${fmtDate(d.lastMs!!)}",
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-
-        if (d.hrTrend.size >= 2) {
-            Section("Heart rate over time")
-            Card(Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(12.dp)) {
-                    HrTrendChart(d.hrTrend, Modifier.fillMaxWidth().height(160.dp))
-                }
+        if (tags.isNotEmpty()) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(selected = tag == null, onClick = { tag = null }, label = { Text("All tags") })
+                tags.forEach { t -> FilterChip(selected = tag == t, onClick = { tag = if (tag == t) null else t }, label = { Text(t) }) }
             }
         }
 
-        if (d.tagStats.isNotEmpty()) {
-            Section("By tag")
-            Card(Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    val maxCount = d.tagStats.maxOf { it.count }
-                    d.tagStats.forEach { t ->
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(t.tag, Modifier.width(110.dp), style = MaterialTheme.typography.bodyMedium)
-                            Bar(t.count.toFloat() / maxCount, Modifier.weight(1f).height(16.dp))
-                            Text(
-                                "  ${t.count}" + (t.avgHr?.let { " · ${it.roundToInt()} bpm" } ?: ""),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
+        if (d.count == 0) {
+            Text("No recordings match the filter.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            return@Column
+        }
+
+        // Rich summary tiles
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Tile("${d.count}", "readings")
+            Tile(d.avgHr?.let { "${it.roundToInt()}" + (d.stdHr?.let { s -> " ±${s.roundToInt()}" } ?: "") } ?: "—", "avg bpm")
+            Tile(d.medianHr?.let { "${it.roundToInt()}" } ?: "—", "median bpm")
+            Tile(d.restingHr?.let { "${it.roundToInt()}" } ?: "—", "resting bpm")
+            Tile(if (d.minHr != null) "${d.minHr.roundToInt()}–${d.maxHr!!.roundToInt()}" else "—", "range")
+            Tile("${(d.reliableFraction * 100).roundToInt()}%", "reliable")
+        }
+        d.firstMs?.let { Text("${fmtDate(it)} – ${fmtDate(d.lastMs!!)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+
+        // Heart-rate trend with grouping toggle
+        Section("Heart rate over time")
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Grouping.entries.forEach { g ->
+                FilterChip(selected = grouping == g, onClick = { grouping = g }, label = { Text(g.label) })
+            }
+        }
+        val series = when (grouping) {
+            Grouping.RECORDING -> d.hrTrend.map { Pt(it.timeMs, it.hr, it.id) }
+            Grouping.DAY -> d.perDay.mapNotNull { b -> b.avgHr?.let { Pt(b.startMs, it, null) } }
+            Grouping.WEEK -> d.perWeek.mapNotNull { b -> b.avgHr?.let { Pt(b.startMs, it, null) } }
+        }
+        Card(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(12.dp)) {
+                if (series.size < 2) {
+                    Text("Not enough data for this grouping yet.", style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                } else {
+                    TrendChart(series, d.avgHr, Modifier.fillMaxWidth().height(180.dp)) { id ->
+                        vm.navigate(Screen.Detail(id))
+                    }
+                    if (grouping == Grouping.RECORDING) {
+                        Text("Tap a point to open that reading.", style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
             }
         }
 
+        // HR distribution
+        if (d.histogram.isNotEmpty()) {
+            Section("Heart-rate distribution")
+            Card(Modifier.fillMaxWidth()) { Column(Modifier.padding(12.dp)) {
+                HistogramChart(d.histogram, Modifier.fillMaxWidth().height(140.dp))
+            } }
+        }
+
+        // Frequency
+        if (d.perDay.isNotEmpty()) {
+            Section("Readings per day")
+            Card(Modifier.fillMaxWidth()) { Column(Modifier.padding(12.dp)) {
+                FrequencyChart(d.perDay, Modifier.fillMaxWidth().height(110.dp))
+            } }
+        }
+
+        // Tags
+        if (d.tagStats.isNotEmpty()) {
+            Section("By tag")
+            Card(Modifier.fillMaxWidth()) { Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                val maxCount = d.tagStats.maxOf { it.count }
+                d.tagStats.forEach { t ->
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(t.tag, Modifier.width(110.dp), style = MaterialTheme.typography.bodyMedium)
+                        Bar(t.count.toFloat() / maxCount, Modifier.weight(1f).height(16.dp))
+                        Text("  ${t.count}" + (t.avgHr?.let { " · ${it.roundToInt()} bpm" } ?: ""),
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            } }
+        }
+
+        // Questionnaire vs HR
         val qs = d.questionnaireStats.filter { it.n >= 1 }
         if (qs.isNotEmpty()) {
             Section("Questionnaire vs heart rate")
             qs.forEach { q -> QuestionnaireCard(q) }
         }
 
-        Text(
-            "Insights are for personal interest only and are not a medical assessment.",
-            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+        Text("Insights are for personal interest only and are not a medical assessment.",
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
 @Composable
 private fun Tile(value: String, label: String) {
-    Card(Modifier.width(80.dp)) {
+    Card(Modifier.width(104.dp)) {
         Column(Modifier.padding(12.dp)) {
-            Text(value, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+            Text(value, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, maxLines = 1)
             Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
@@ -120,30 +192,101 @@ private fun Tile(value: String, label: String) {
 @Composable
 private fun Section(t: String) = Text(t, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
 
+private fun DrawScope.label(text: String, x: Float, y: Float, paint: Paint) =
+    drawContext.canvas.nativeCanvas.drawText(text, x, y, paint)
+
 @Composable
-private fun HrTrendChart(points: List<Insights.Point>, modifier: Modifier) {
+private fun TrendChart(points: List<Pt>, avg: Double?, modifier: Modifier, onOpen: (String) -> Unit) {
     val colors = LocalEcgColors.current
-    val onSurface = MaterialTheme.colorScheme.onSurfaceVariant
     val line = MaterialTheme.colorScheme.primary
-    Canvas(modifier) {
-        val lo = (points.minOf { it.hr } - 5).coerceAtLeast(0.0)
-        val hi = points.maxOf { it.hr } + 5
-        val span = (hi - lo).coerceAtLeast(1.0)
-        val n = points.size
-        fun px(i: Int) = size.width * i / (n - 1)
-        fun py(hr: Double) = (size.height * (1 - (hr - lo) / span)).toFloat()
-        // gridlines at lo, mid, hi
+    val axis = MaterialTheme.colorScheme.onSurfaceVariant
+    val padL = 34f; val padB = 18f; val padT = 6f
+    Canvas(
+        modifier.pointerInput(points) {
+            detectTapGestures { tap ->
+                val lo = (points.minOf { it.y } - 4).coerceAtLeast(0.0)
+                val hi = points.maxOf { it.y } + 4
+                val tMin = points.first().x; val tMax = points.last().x
+                val span = (tMax - tMin).coerceAtLeast(1L)
+                fun px(t: Long) = padL + (size.width - padL) * (t - tMin).toFloat() / span
+                val nearest = points.filter { it.id != null }.minByOrNull { abs(px(it.x) - tap.x) }
+                if (nearest?.id != null && abs(px(nearest.x) - tap.x) < 40f) onOpen(nearest.id)
+            }
+        }
+    ) {
+        val lo = (points.minOf { it.y } - 4).coerceAtLeast(0.0)
+        val hi = points.maxOf { it.y } + 4
+        val yspan = (hi - lo).coerceAtLeast(1.0)
+        val tMin = points.first().x; val tMax = points.last().x
+        val tspan = (tMax - tMin).coerceAtLeast(1L)
+        val plotW = size.width - padL
+        val plotH = size.height - padB - padT
+        fun px(t: Long) = padL + plotW * (t - tMin).toFloat() / tspan
+        fun py(v: Double) = padT + (plotH * (1 - (v - lo) / yspan)).toFloat()
+
+        val axisPaint = Paint().apply { color = axis.toArgb(); textSize = 20f; isAntiAlias = true }
+        // y gridlines + bpm labels
         listOf(lo, (lo + hi) / 2, hi).forEach { v ->
             val y = py(v)
-            drawLine(colors.minor, Offset(0f, y), Offset(size.width, y), 1f)
+            drawLine(colors.minor, Offset(padL, y), Offset(size.width, y), 1f)
+            label("${v.roundToInt()}", 2f, y + 6f, axisPaint)
         }
+        // average reference line
+        avg?.let {
+            val y = py(it)
+            drawLine(line.copy(alpha = 0.4f), Offset(padL, y), Offset(size.width, y), 1.5f)
+        }
+        // x date labels (first / last)
+        label(fmtShort(tMin), padL, size.height - 4f, axisPaint)
+        val endLbl = fmtShort(tMax)
+        label(endLbl, size.width - axisPaint.measureText(endLbl), size.height - 4f, axisPaint)
+        // line + points
         val path = Path()
         points.forEachIndexed { i, p ->
-            val x = px(i); val y = py(p.hr)
+            val x = px(p.x); val y = py(p.y)
             if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
         }
         drawPath(path, line, style = Stroke(width = 3f, cap = StrokeCap.Round, join = StrokeJoin.Round))
-        points.forEachIndexed { i, p -> drawCircle(line, 3.5f, Offset(px(i), py(p.hr))) }
+        points.forEach { drawCircle(line, 3.5f, Offset(px(it.x), py(it.y))) }
+    }
+}
+
+@Composable
+private fun HistogramChart(bins: List<Insights.Bin>, modifier: Modifier) {
+    val fill = MaterialTheme.colorScheme.primary
+    val axis = MaterialTheme.colorScheme.onSurfaceVariant
+    Canvas(modifier) {
+        val maxC = bins.maxOf { it.count }.coerceAtLeast(1)
+        val padB = 18f
+        val bw = size.width / bins.size
+        val axisPaint = Paint().apply { color = axis.toArgb(); textSize = 18f; isAntiAlias = true; textAlign = Paint.Align.CENTER }
+        bins.forEachIndexed { i, b ->
+            val h = (size.height - padB) * b.count / maxC
+            val x = i * bw
+            drawRoundRect(fill, Offset(x + 2f, size.height - padB - h), androidx.compose.ui.geometry.Size(bw - 4f, h),
+                CornerRadius(3f, 3f))
+            if (i % 2 == 0) label("${b.lo}", x + bw / 2, size.height - 4f, axisPaint)
+        }
+    }
+}
+
+@Composable
+private fun FrequencyChart(days: List<Insights.Bucket>, modifier: Modifier) {
+    val fill = MaterialTheme.colorScheme.secondary
+    val axis = MaterialTheme.colorScheme.onSurfaceVariant
+    Canvas(modifier) {
+        val maxC = days.maxOf { it.count }.coerceAtLeast(1)
+        val padB = 16f
+        val bw = size.width / days.size
+        val axisPaint = Paint().apply { color = axis.toArgb(); textSize = 18f; isAntiAlias = true }
+        days.forEachIndexed { i, b ->
+            val h = (size.height - padB) * b.count / maxC
+            drawRoundRect(fill, Offset(i * bw + 1f, size.height - padB - h),
+                androidx.compose.ui.geometry.Size((bw - 2f).coerceAtLeast(1f), h), CornerRadius(2f, 2f))
+        }
+        label(days.first().label, 0f, size.height - 2f, axisPaint)
+        val last = days.last().label
+        label(last, size.width - axisPaint.measureText(last), size.height - 2f, axisPaint)
     }
 }
 
@@ -153,11 +296,9 @@ private fun Bar(frac: Float, modifier: Modifier) {
     val fill = MaterialTheme.colorScheme.primary
     Canvas(modifier) {
         val r = size.height / 2
-        drawRoundRect(track, size = size, cornerRadius = androidx.compose.ui.geometry.CornerRadius(r, r))
-        if (frac > 0f) drawRoundRect(
-            fill, size = size.copy(width = size.width * frac.coerceIn(0.02f, 1f)),
-            cornerRadius = androidx.compose.ui.geometry.CornerRadius(r, r),
-        )
+        drawRoundRect(track, size = size, cornerRadius = CornerRadius(r, r))
+        if (frac > 0f) drawRoundRect(fill, size = size.copy(width = size.width * frac.coerceIn(0.02f, 1f)),
+            cornerRadius = CornerRadius(r, r))
     }
 }
 
@@ -167,12 +308,10 @@ private fun QuestionnaireCard(q: Insights.QStat) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(q.metric, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                Text(correlationLabel(q.correlation), style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(correlationLabel(q.correlation), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             if (q.avgHrByRating.isEmpty()) {
-                Text("Not enough answers yet.", style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("Not enough answers yet.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             } else {
                 val maxHr = q.avgHrByRating.values.max()
                 (1..5).forEach { rating ->
@@ -180,9 +319,8 @@ private fun QuestionnaireCard(q: Insights.QStat) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text("$rating", Modifier.width(16.dp), style = MaterialTheme.typography.bodySmall)
                         Bar(if (hr != null) (hr / maxHr).toFloat() else 0f, Modifier.weight(1f).height(14.dp))
-                        Text("  " + (hr?.let { "${it.roundToInt()} bpm" } ?: "—"),
-                            Modifier.width(64.dp), style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("  " + (hr?.let { "${it.roundToInt()} bpm" } ?: "—"), Modifier.width(64.dp),
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
             }
@@ -203,3 +341,4 @@ private fun correlationLabel(r: Double?): String {
 }
 
 private fun fmtDate(ms: Long): String = DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(ms))
+private fun fmtShort(ms: Long): String = DateFormat.getDateInstance(DateFormat.SHORT).format(Date(ms))
