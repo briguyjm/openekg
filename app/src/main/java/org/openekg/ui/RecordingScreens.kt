@@ -33,6 +33,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -70,6 +71,7 @@ fun RecordingsScreen(vm: EcgViewModel) {
     val list by vm.recordings.collectAsState()
     val selected = remember { mutableStateListOf<String>() }
     val selecting = selected.isNotEmpty()
+    var query by remember { mutableStateOf("") }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     var pendingSave by remember { mutableStateOf<File?>(null) }
@@ -106,11 +108,36 @@ fun RecordingsScreen(vm: EcgViewModel) {
                 }, contentPadding = PaddingValues(horizontal = 12.dp)) { Text("Data") }
             }
         }
+        if (!selecting) {
+            OutlinedTextField(
+                query, { query = it },
+                label = { Text("Search tags, notes, rhythm…") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+            )
+        }
+        val q = query.trim().lowercase()
+        val filtered = if (q.isEmpty()) list else list.filter { m ->
+            (m.tags.joinToString(" ") + " " + m.notes + " " + m.rhythm + " " +
+                formatWhen(m.startedAtMillis) + " " + (m.heartRateBpm?.toInt() ?: "")).lowercase().contains(q)
+        }
+        if (filtered.isEmpty()) {
+            Box(Modifier.fillMaxSize().padding(32.dp), contentAlignment = Alignment.Center) {
+                Text("No recordings match “$query”.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            return@Column
+        }
+        val groups = filtered.groupBy { dayLabel(it.startedAtMillis) }
         LazyColumn(
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            items(list, key = { it.id }) { m ->
+            groups.forEach { (day, recs) ->
+                item(key = "hdr-$day") {
+                    Text(day, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 4.dp))
+                }
+                items(recs, key = { it.id }) { m ->
                 val isSel = m.id in selected
                 Card(
                     Modifier.fillMaxWidth().combinedClickable(
@@ -149,6 +176,7 @@ fun RecordingsScreen(vm: EcgViewModel) {
                             fontWeight = FontWeight.SemiBold,
                         )
                     }
+                }
                 }
             }
         }
@@ -369,6 +397,9 @@ private fun median(x: FloatArray, from: Int, to: Int): Float {
 
 fun formatWhen(ms: Long): String =
     DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(ms))
+
+private fun dayLabel(ms: Long): String =
+    DateFormat.getDateInstance(DateFormat.FULL).format(Date(ms))
 
 private fun stamp(): String =
     java.text.SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date())

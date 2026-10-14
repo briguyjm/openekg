@@ -53,7 +53,7 @@ object PdfReport {
             val from = row * perRow
             val to = min(meta.sampleCount, from + perRow)
             drawStrip(c, filtered, from, to, fs, MARGIN, y, PAGE_W - 2 * MARGIN, ROW_H,
-                meta.rPeaks, meta.qualityCodes, winSamples, "${row * ROW_SECONDS.toInt()} s")
+                meta.rPeaks, meta.qualityCodes, winSamples, "${row * ROW_SECONDS.toInt()} s", showCal = row == 0)
             y += ROW_H + ROW_GAP
         }
 
@@ -99,7 +99,7 @@ object PdfReport {
     private fun drawStrip(
         c: android.graphics.Canvas, x: FloatArray, from: Int, to: Int, fs: Int,
         left: Float, top: Float, w: Float, h: Float, peaks: IntArray,
-        quality: IntArray, winSamples: Int, rowLabel: String,
+        quality: IntArray, winSamples: Int, rowLabel: String, showCal: Boolean = false,
     ) {
         val pxPerMm = w / (ROW_SECONDS * MM_PER_S)
         val pxPerMv = pxPerMm * MM_PER_MV
@@ -148,6 +148,15 @@ object PdfReport {
             val px = left + (p - from) * pxPerSample
             c.drawLine(px, top, px, top + pxPerMm * 2.5f, mark)
         } }
+        // Standard 1 mV calibration mark at the start of the first row.
+        if (showCal) {
+            val calX = left + 3f
+            val cap = pxPerMm * 1.5f
+            c.drawLine(calX, baseY, calX, baseY - pxPerMv, trace)              // vertical 1 mV
+            c.drawLine(calX, baseY, calX + cap, baseY, trace)                  // bottom cap
+            c.drawLine(calX, baseY - pxPerMv, calX + cap, baseY - pxPerMv, trace)  // top cap
+            c.drawText("1 mV", calX + cap + 2f, baseY - pxPerMv / 2f, Paint().apply { color = Color.DKGRAY; textSize = 7f; isAntiAlias = true })
+        }
         // Row time label with a small paper-coloured backdrop so it clears the grid and trace.
         val labW = lab.measureText(rowLabel)
         c.drawRect(left + 2, top + 2, left + 6 + labW, top + 13, Paint().apply { color = Color.rgb(255, 247, 246) })
@@ -296,7 +305,7 @@ object PdfReport {
             val from = row * perRow
             val to = min(m.sampleCount, from + perRow)
             drawStrip(p.c, filtered, from, to, fs, MARGIN, p.y, PAGE_W - 2 * MARGIN, ROW_H,
-                m.rPeaks, m.qualityCodes, winSamples, "${row * ROW_SECONDS.toInt()} s")
+                m.rPeaks, m.qualityCodes, winSamples, "${row * ROW_SECONDS.toInt()} s", showCal = row == 0)
             p.y += ROW_H + ROW_GAP
         }
         p.y = annotations(p.c, m, p.y)
