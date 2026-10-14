@@ -214,7 +214,8 @@ class EcgEngine(
                 val goodFraction = if (windows > 0) goodWindows.toDouble() / windows else 0.0
                 val usableBeats = peaks.count { it in keep.indices && keep[it] }
                 val reliable = hr != null && goodFraction >= 0.5 && usableBeats >= 5
-                val rhythm = RhythmClassifier.classify(peaks, fsOut, keep, reliable).rhythm.label
+                val rhythmCfg = RhythmClassifier.config(r.settings.bradyBpm, r.settings.tachyBpm, r.settings.afibSensitivity)
+                val rhythm = RhythmClassifier.classify(peaks, fsOut, keep, reliable, rhythmCfg).rhythm.label
                 if (!reliable) {
                     Log.i(TAG, "recording ${r.id}: quality low (good ${(goodFraction * 100).toInt()}%, " +
                         "$usableBeats usable beats) — heart rate flagged unreliable")

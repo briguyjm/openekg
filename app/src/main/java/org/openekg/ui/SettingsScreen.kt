@@ -106,6 +106,24 @@ fun SettingsScreen(vm: EcgViewModel) {
         NumberField("Deviation (Hz per mV)", s.hzPerMv) { v -> if (v in 10.0..2_000.0) set { it.copy(hzPerMv = v) } }
 
         HorizontalDivider()
+        Section("Rhythm analysis")
+        Text("Experimental labels (not a diagnosis). Thresholds below are tunable.",
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        NumberField("Bradycardia below (bpm)", s.bradyBpm.toDouble()) { v -> if (v in 30.0..90.0) set { it.copy(bradyBpm = v.toInt()) } }
+        NumberField("Tachycardia above (bpm)", s.tachyBpm.toDouble()) { v -> if (v in 90.0..220.0) set { it.copy(tachyBpm = v.toInt()) } }
+        Text("Possible-AFib sensitivity", style = MaterialTheme.typography.bodyMedium)
+        Chips(listOf("Off", "Conservative", "Balanced", "Sensitive"), s.afibSensitivity, { it }) { v -> set { it.copy(afibSensitivity = v) } }
+        Text(
+            when (s.afibSensitivity) {
+                "Off" -> "No AFib flag; only rate-based labels."
+                "Balanced" -> "Flags irregular rhythm more readily (more false positives)."
+                "Sensitive" -> "Most eager to flag irregular rhythm (most false positives)."
+                else -> "Default: flags only clearly irregular rhythms."
+            },
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+
+        HorizontalDivider()
         Section("Questionnaire")
         SwitchRow("Ask after each recording", s.questionnaireEnabled) { v -> set { it.copy(questionnaireEnabled = v) } }
         if (s.questionnaireEnabled) {

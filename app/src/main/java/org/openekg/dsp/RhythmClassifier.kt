@@ -32,17 +32,36 @@ object RhythmClassifier {
     const val BRADY_BPM = 50
     const val TACHY_BPM = 100
     private const val MIN_BEATS = 6
-    // Irregularity thresholds (conservative, to limit false AFib calls on a non-medical device).
-    private const val RMSSD_NORM = 0.15
-    private const val PNN_FRAC = 0.40
-    private const val CV = 0.15
+
+    /** Tunable settings. Defaults are the conservative values the app ships with. */
+    data class Config(
+        val bradyBpm: Int = BRADY_BPM,
+        val tachyBpm: Int = TACHY_BPM,
+        val afibEnabled: Boolean = true,
+        val afibRmssdNorm: Double = 0.15,
+        val afibPnn: Double = 0.40,
+        val afibCv: Double = 0.15,
+    )
+
+    /** Named AFib sensitivity presets; "Conservative" is the default/current behaviour. */
+    fun afibPreset(name: String): Triple<Double, Double, Double>? = when (name) {
+        "Off" -> null
+        "Balanced" -> Triple(0.12, 0.33, 0.12)
+        "Sensitive" -> Triple(0.10, 0.25, 0.10)
+        else -> Triple(0.15, 0.40, 0.15)   // Conservative
+    }
+
+    fun config(bradyBpm: Int, tachyBpm: Int, afibSensitivity: String): Config {
+        val t = afibPreset(afibSensitivity)
+        return Config(bradyBpm, tachyBpm, t != null, t?.first ?: 0.15, t?.second ?: 0.40, t?.third ?: 0.15)
+    }
 
     /**
      * @param peaks R-peak sample indices
      * @param keep  per-sample usable mask (from signal quality); null means all usable
      * @param reliable whether the recording's heart rate was deemed reliable
      */
-    fun classify(peaks: IntArray, fs: Int, keep: BooleanArray?, reliable: Boolean): Result {
+    fun classify(peaks: IntArray, fs: Int, keep: BooleanArray?, reliable: Boolean, config: Config = Config()): Result {
         if (!reliable) return Result(Rhythm.UNCLASSIFIED, null, 0.0, 0.0, 0.0, 0)
         val rr = goodRr(peaks, fs, keep)
         if (rr.size < MIN_BEATS - 1) return Result(Rhythm.UNCLASSIFIED, null, 0.0, 0.0, 0.0, rr.size + 1)
@@ -56,11 +75,12 @@ object RhythmClassifier {
         val rmssdNorm = rmssd / mean
         val pnn = if (diffs.isEmpty()) 0.0 else diffs.count { kotlin.math.abs(it) > 0.12 * mean }.toDouble() / diffs.size
 
-        val irregular = rmssdNorm > RMSSD_NORM && pnn > PNN_FRAC && cv > CV
+        val irregular = config.afibEnabled &&
+            rmssdNorm > config.afibRmssdNorm && pnn > config.afibPnn && cv > config.afibCv
         val rhythm = when {
             irregular -> Rhythm.POSSIBLE_AFIB           // irregularity takes priority over rate
-            hr < BRADY_BPM -> Rhythm.BRADYCARDIA
-            hr > TACHY_BPM -> Rhythm.TACHYCARDIA
+            hr < config.bradyBpm -> Rhythm.BRADYCARDIA
+            hr > config.tachyBpm -> Rhythm.TACHYCARDIA
             else -> Rhythm.NORMAL
         }
         return Result(rhythm, hr, rmssdNorm, cv, pnn, rr.size + 1)

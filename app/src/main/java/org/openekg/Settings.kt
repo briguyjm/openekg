@@ -21,6 +21,9 @@ data class AppSettings(
     val questionnaireEnabled: Boolean = true,
     /** 1..5 questions prompted after a recording; user-editable, custom items allowed. */
     val questionnaireItems: List<String> = DEFAULT_QUESTIONS,
+    val bradyBpm: Int = 50,
+    val tachyBpm: Int = 100,
+    val afibSensitivity: String = "Conservative",   // Off / Conservative / Balanced / Sensitive
 ) {
     val filterSpec get() = EcgFilterSpec(highpassHz = 0.5, mainsHz = mainsHz, lowpassHz = lowpassHz)
 
@@ -58,6 +61,9 @@ class SettingsStore(context: Context) {
                 val a = JSONArray(prefs.getString("questionnaireItems", null)!!)
                 List(a.length()) { a.getString(it) }
             }.getOrDefault(d.questionnaireItems),
+            bradyBpm = prefs.getInt("bradyBpm", d.bradyBpm),
+            tachyBpm = prefs.getInt("tachyBpm", d.tachyBpm),
+            afibSensitivity = prefs.getString("afibSensitivity", null) ?: d.afibSensitivity,
         )
     }
 
@@ -75,5 +81,8 @@ class SettingsStore(context: Context) {
         putString("micSource", s.micSource.name)
         putBoolean("questionnaireEnabled", s.questionnaireEnabled)
         putString("questionnaireItems", JSONArray(s.questionnaireItems).toString())
+        putInt("bradyBpm", s.bradyBpm)
+        putInt("tachyBpm", s.tachyBpm)
+        putString("afibSensitivity", s.afibSensitivity)
     }
 }
