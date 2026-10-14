@@ -142,6 +142,15 @@ private fun LiveScreen(vm: EcgViewModel, micGranted: Boolean, onRequestMic: () -
 
         RecordControls(vm, status, settings.durationSec, settings.autoStart)
 
+        if (status.listening) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                TextButton(onClick = { vm.autoDetectCarrier() }) { Text("Auto-tune carrier") }
+                vm.carrierMessage?.let {
+                    Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        }
+
         status.error?.let {
             Text(it, color = MaterialTheme.colorScheme.error)
         }

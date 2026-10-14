@@ -83,6 +83,10 @@ class EcgEngine(
     val trace = TraceBuffer(FmDemodulator.OUTPUT_RATE * 10)
     val traceVersion = MutableStateFlow(0L)
     val saved = MutableSharedFlow<String>(extraBufferCapacity = 4)
+    /** Emits the detected carrier frequency (Hz) after calibrateCarrier(). */
+    val detectedCarrier = MutableSharedFlow<Double>(extraBufferCapacity = 1)
+
+    @Volatile private var calibrateRequested = false
 
     private var thread: Thread? = null
     private var capture: MicCapture? = null
@@ -122,6 +126,11 @@ class EcgEngine(
 
     fun startNow() {
         startNowRequested = true
+    }
+
+    /** Capture a short window and find the true carrier; result arrives on [detectedCarrier]. */
+    fun calibrateCarrier() {
+        calibrateRequested = true
     }
 
     /** Stops an in-progress recording early and saves it. */
@@ -164,6 +173,10 @@ class EcgEngine(
         var paused = false
         var noneTicks = 0
         var goodTicks = 0
+        // Carrier calibration: accumulate ~0.5 s of audio then scan off-thread for the tone peak.
+        val calBuf = FloatArray(cap.sampleRate / 2)
+        var calN = 0
+        var calibrating = false
         val liveFilter = s.filterSpec.chain(fsOut.toDouble())
         val sink = FloatSink()
         val floats = FloatArray(8192)
@@ -297,6 +310,19 @@ class EcgEngine(
                 }
 
                 for (i in 0 until n) floats[i] = pcm[i] / 32768f
+
+                if (calibrateRequested && !calibrating) { calibrating = true; calN = 0 }
+                if (calibrating) {
+                    val take = minOf(n, calBuf.size - calN)
+                    System.arraycopy(floats, 0, calBuf, calN, take); calN += take
+                    if (calN >= calBuf.size) {
+                        calibrating = false; calibrateRequested = false
+                        val snap = calBuf.copyOf()
+                        val rate = cap.sampleRate
+                        scope.launch(Dispatchers.Default) { detectedCarrier.emit(scanCarrier(snap, rate)) }
+                    }
+                }
+
                 sink.clear()
                 demod.process(floats, n, sink)
                 val sign = if (liveInvert) -1f else 1f
@@ -411,6 +437,23 @@ class EcgEngine(
             }
             worst
         }
+    }
+
+    /** Scan 15–23.5 kHz with the Goertzel algorithm and return the strongest tone frequency. */
+    private fun scanCarrier(x: FloatArray, fs: Int, lo: Double = 15_000.0, hi: Double = 23_500.0, step: Double = 20.0): Double {
+        val n = x.size
+        var bestF = 19_000.0; var bestP = -1.0
+        var f = lo
+        while (f <= minOf(hi, fs / 2.0 - 100)) {
+            val w = 2 * Math.PI * f / fs
+            val cw = 2 * kotlin.math.cos(w)
+            var s1 = 0.0; var s2 = 0.0
+            for (i in 0 until n) { val s0 = x[i] + cw * s1 - s2; s2 = s1; s1 = s0 }
+            val p = s1 * s1 + s2 * s2 - cw * s1 * s2
+            if (p > bestP) { bestP = p; bestF = f }
+            f += step
+        }
+        return bestF
     }
 
     companion object {

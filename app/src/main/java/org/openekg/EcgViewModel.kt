@@ -54,11 +54,21 @@ class EcgViewModel(app: Application) : AndroidViewModel(app) {
     var lastSaved by mutableStateOf<String?>(null)
         private set
 
+    /** Transient status for carrier auto-tuning, shown on the live screen. */
+    var carrierMessage by mutableStateOf<String?>(null)
+        private set
+
     private var foreground = false
     private var micGranted = false
 
     init {
         refreshRecordings()
+        viewModelScope.launch {
+            engine.detectedCarrier.collect { f ->
+                updateSettings(_settings.value.copy(carrierHz = f))
+                carrierMessage = "Carrier set to ${f.toInt()} Hz"
+            }
+        }
         viewModelScope.launch {
             engine.saved.collect { id ->
                 // Snapshot the current health profile onto the recording, as of now.
@@ -139,6 +149,11 @@ class EcgViewModel(app: Application) : AndroidViewModel(app) {
     fun record(seconds: Int = _settings.value.durationSec, auto: Boolean = _settings.value.autoStart) {
         lastSaved = null
         engine.arm(seconds, auto)
+    }
+
+    fun autoDetectCarrier() {
+        carrierMessage = "Finding carrier…"
+        engine.calibrateCarrier()
     }
 
     fun updateSettings(s: AppSettings) {
