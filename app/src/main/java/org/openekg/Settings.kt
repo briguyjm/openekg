@@ -26,6 +26,9 @@ data class AppSettings(
     val bradyBpm: Int = 50,
     val tachyBpm: Int = 100,
     val afibSensitivity: String = "Conservative",   // Off / Conservative / Balanced / Sensitive
+    val reminderEnabled: Boolean = false,
+    val reminderHour: Int = 9,
+    val reminderMinute: Int = 0,
 ) {
     val filterSpec get() = EcgFilterSpec(highpassHz = 0.5, mainsHz = mainsHz, lowpassHz = lowpassHz)
 
@@ -70,6 +73,9 @@ class SettingsStore(context: Context) {
             bradyBpm = prefs.getInt("bradyBpm", d.bradyBpm),
             tachyBpm = prefs.getInt("tachyBpm", d.tachyBpm),
             afibSensitivity = prefs.getString("afibSensitivity", null) ?: d.afibSensitivity,
+            reminderEnabled = prefs.getBoolean("reminderEnabled", d.reminderEnabled),
+            reminderHour = prefs.getInt("reminderHour", d.reminderHour),
+            reminderMinute = prefs.getInt("reminderMinute", d.reminderMinute),
         )
     }
 
@@ -91,5 +97,8 @@ class SettingsStore(context: Context) {
         putInt("bradyBpm", s.bradyBpm)
         putInt("tachyBpm", s.tachyBpm)
         putString("afibSensitivity", s.afibSensitivity)
+        putBoolean("reminderEnabled", s.reminderEnabled)
+        putInt("reminderHour", s.reminderHour)
+        putInt("reminderMinute", s.reminderMinute)
     }
 }

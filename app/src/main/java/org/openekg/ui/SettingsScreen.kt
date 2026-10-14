@@ -140,6 +140,24 @@ fun SettingsScreen(vm: EcgViewModel) {
         }
 
         HorizontalDivider()
+        Section("Reminders")
+        val ctx = LocalContext.current
+        val notifPerm = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
+        SwitchRow("Daily reminder to take a reading", s.reminderEnabled) { on ->
+            if (on && android.os.Build.VERSION.SDK_INT >= 33) notifPerm.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+            set { it.copy(reminderEnabled = on) }
+        }
+        if (s.reminderEnabled) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Time", Modifier.weight(1f))
+                TextButton(onClick = {
+                    android.app.TimePickerDialog(ctx, { _, h, m -> set { it.copy(reminderHour = h, reminderMinute = m) } },
+                        s.reminderHour, s.reminderMinute, false).show()
+                }) { Text("%02d:%02d".format(s.reminderHour, s.reminderMinute)) }
+            }
+        }
+
+        HorizontalDivider()
         Section("Backup")
         val context = LocalContext.current
         val scope = rememberCoroutineScope()

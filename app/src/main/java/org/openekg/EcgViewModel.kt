@@ -63,6 +63,8 @@ class EcgViewModel(app: Application) : AndroidViewModel(app) {
     private var micGranted = false
 
     init {
+        val s0 = _settings.value
+        Reminders.apply(app, s0.reminderEnabled, s0.reminderHour, s0.reminderMinute)
         refreshRecordings()
         viewModelScope.launch {
             engine.detectedCarrier.collect { f ->
@@ -161,6 +163,9 @@ class EcgViewModel(app: Application) : AndroidViewModel(app) {
         val old = _settings.value
         _settings.value = s
         settingsStore.save(s)
+        if (s.reminderEnabled != old.reminderEnabled || s.reminderHour != old.reminderHour || s.reminderMinute != old.reminderMinute) {
+            Reminders.apply(getApplication(), s.reminderEnabled, s.reminderHour, s.reminderMinute)
+        }
         if (engine.isRunning && s.decoderDiffers(old)) {
             engine.stop()
             syncEngine()
