@@ -47,6 +47,15 @@ class RhythmClassifierTest {
             RhythmClassifier.classify(peaks(rr), fs, null, true).rhythm)
     }
 
+    @Test fun ectopicBeatsDoNotTriggerAfib() {
+        // regular 75 bpm with two premature beats (short RR then compensatory long RR) -> not AFib
+        val rr = regular(75.0, 30).toMutableList()
+        rr[8] = 0.45; rr[9] = 1.15      // one PAC/PVC pair
+        rr[20] = 0.45; rr[21] = 1.15    // another
+        val r = RhythmClassifier.classify(peaks(rr), fs, null, true)
+        assertEquals(RhythmClassifier.Rhythm.NORMAL, r.rhythm)
+    }
+
     @Test fun unreliableOrTooFewIsUnclassified() {
         assertEquals(RhythmClassifier.Rhythm.UNCLASSIFIED,
             RhythmClassifier.classify(peaks(regular(75.0, 20)), fs, null, reliable = false).rhythm)

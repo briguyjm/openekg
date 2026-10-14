@@ -75,7 +75,14 @@ object RhythmClassifier {
         val rmssdNorm = rmssd / mean
         val pnn = if (diffs.isEmpty()) 0.0 else diffs.count { kotlin.math.abs(it) > 0.12 * mean }.toDouble() / diffs.size
 
-        val irregular = config.afibEnabled &&
+        // Reject a few ectopic beats (PACs/PVCs): they spike the metrics but aren't sustained.
+        // Re-check after dropping the two largest transitions; AFib's irregularity survives that.
+        val trimmed = diffs.sortedBy { kotlin.math.abs(it) }.dropLast(2)
+        val rmssdTrim = if (trimmed.isEmpty()) 0.0 else sqrt(trimmed.sumOf { it * it } / trimmed.size) / mean
+        val pnnTrim = if (trimmed.isEmpty()) 0.0 else trimmed.count { kotlin.math.abs(it) > 0.12 * mean }.toDouble() / trimmed.size
+        val sustained = rmssdTrim > config.afibRmssdNorm * 0.8 && pnnTrim > config.afibPnn * 0.8
+
+        val irregular = config.afibEnabled && sustained &&
             rmssdNorm > config.afibRmssdNorm && pnn > config.afibPnn && cv > config.afibCv
         val rhythm = when {
             irregular -> Rhythm.POSSIBLE_AFIB           // irregularity takes priority over rate
