@@ -69,6 +69,7 @@ fun OpenEkgApp(vm: EcgViewModel, micGranted: Boolean, onRequestMic: () -> Unit) 
                             Screen.Insights -> "Insights"
                             Screen.Health -> "Health profile"
                             Screen.Settings -> "Settings"
+                            Screen.Lists -> "Tags & questions"
                         },
                         maxLines = 1,
                         softWrap = false,
@@ -104,6 +105,7 @@ fun OpenEkgApp(vm: EcgViewModel, micGranted: Boolean, onRequestMic: () -> Unit) 
                 Screen.Insights -> InsightsScreen(vm)
                 Screen.Health -> HealthScreen(vm)
                 Screen.Settings -> SettingsScreen(vm)
+                Screen.Lists -> EditListsScreen(vm)
             }
         }
     }

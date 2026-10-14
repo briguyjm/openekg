@@ -27,6 +27,7 @@ sealed interface Screen {
     data object Insights : Screen
     data object Health : Screen
     data object Settings : Screen
+    data object Lists : Screen
 }
 
 class EcgViewModel(app: Application) : AndroidViewModel(app) {
@@ -118,6 +119,7 @@ class EcgViewModel(app: Application) : AndroidViewModel(app) {
         Screen.Live -> false
         is Screen.Detail -> { navigate(Screen.Recordings); true }
         is Screen.Annotate -> { navigate(if (s.afterRecording) Screen.Live else Screen.Detail(s.id)); true }
+        Screen.Lists -> { navigate(Screen.Settings); true }
         else -> { navigate(Screen.Live); true }
     }
 

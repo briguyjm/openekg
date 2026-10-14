@@ -126,27 +126,10 @@ fun SettingsScreen(vm: EcgViewModel) {
         HorizontalDivider()
         Section("Questionnaire")
         SwitchRow("Ask after each recording", s.questionnaireEnabled) { v -> set { it.copy(questionnaireEnabled = v) } }
-        if (s.questionnaireEnabled) {
-            Text("Questions (1–5 scales). Tap ✕ to remove.",
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                s.questionnaireItems.forEach { q ->
-                    InputChip(selected = true, onClick = { set { it.copy(questionnaireItems = it.questionnaireItems - q) } },
-                        label = { Text(q) }, trailingIcon = { Text("✕") })
-                }
-            }
-            var newQ by remember { mutableStateOf("") }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                OutlinedTextField(newQ, { newQ = it }, label = { Text("Add question") }, singleLine = true, modifier = Modifier.weight(1f))
-                OutlinedButton(
-                    onClick = {
-                        val q = newQ.trim()
-                        if (q.isNotEmpty()) set { it.copy(questionnaireItems = (it.questionnaireItems + q).distinct()) }
-                        newQ = ""
-                    },
-                    enabled = newQ.isNotBlank(),
-                ) { Text("Add") }
-            }
+        Row(Modifier.fillMaxWidth().selectable(selected = false, onClick = { vm.navigate(org.openekg.Screen.Lists) }).padding(vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            Text("Edit tags & questions", Modifier.weight(1f))
+            Text("›", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
 
         HorizontalDivider()

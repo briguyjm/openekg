@@ -86,7 +86,7 @@ fun AnnotateScreen(vm: EcgViewModel, id: String, afterRecording: Boolean) {
                 }
             }
         }
-        val suggestions = (COMMON_TAGS + vm.knownTags()).distinct().filter { it !in tags }
+        val suggestions = (settings.customTags + COMMON_TAGS + vm.knownTags()).distinct().sorted().filter { it !in tags }
         if (suggestions.isNotEmpty()) {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 suggestions.take(12).forEach { t ->
