@@ -159,6 +159,11 @@ class EcgViewModel(app: Application) : AndroidViewModel(app) {
         engine.calibrateCarrier()
     }
 
+    /** Mark [id] as the baseline reference, or clear it when already the baseline. */
+    fun toggleBaseline(id: String) {
+        updateSettings(_settings.value.copy(baselineId = if (_settings.value.baselineId == id) "" else id))
+    }
+
     fun updateSettings(s: AppSettings) {
         val old = _settings.value
         _settings.value = s
@@ -238,6 +243,7 @@ class EcgViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             withContext(Dispatchers.IO) { store.delete(id) }
             if (lastSaved == id) lastSaved = null
+            if (_settings.value.baselineId == id) updateSettings(_settings.value.copy(baselineId = ""))
             navigate(Screen.Recordings)
         }
     }

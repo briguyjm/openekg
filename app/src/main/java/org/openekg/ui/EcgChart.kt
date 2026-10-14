@@ -38,6 +38,8 @@ fun DrawScope.drawEcg(
     peaks: IntArray? = null,
     quality: IntArray? = null,
     qualityWindowSamples: Int = 0,
+    overlay: FloatArray? = null,
+    overlayColor: androidx.compose.ui.graphics.Color? = null,
 ) {
     val pxPerMm = size.width / (secondsAcross * MM_PER_SEC)
     val pxPerMv = pxPerMm * MM_PER_MV
@@ -79,6 +81,17 @@ fun DrawScope.drawEcg(
         val px = (i - from) * pxPerSample
         val py = (y0 - (x[i] - baselineMv) * pxPerMv).coerceIn(-2f, size.height + 2f)
         if (i == from) path.moveTo(px, py) else path.lineTo(px, py)
+    }
+    // Optional comparison trace (e.g. the baseline beat), drawn beneath the main trace colour.
+    if (overlay != null && overlayColor != null) {
+        val op = Path()
+        val n = minOf(overlay.size, to - from)
+        for (i in 0 until n) {
+            val px = i * pxPerSample
+            val py = (y0 - (overlay[i] - baselineMv) * pxPerMv).coerceIn(-2f, size.height + 2f)
+            if (i == 0) op.moveTo(px, py) else op.lineTo(px, py)
+        }
+        drawPath(op, overlayColor, style = Stroke(width = 1.6f, cap = StrokeCap.Round, join = StrokeJoin.Round))
     }
     drawPath(path, colors.trace, style = Stroke(width = 2.2f, cap = StrokeCap.Round, join = StrokeJoin.Round))
 

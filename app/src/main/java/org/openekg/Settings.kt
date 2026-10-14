@@ -30,6 +30,8 @@ data class AppSettings(
     val reminderHour: Int = 9,
     val reminderMinute: Int = 0,
     val appLock: Boolean = false,
+    /** Recording id marked as the baseline reference, or empty for none. */
+    val baselineId: String = "",
 ) {
     val filterSpec get() = EcgFilterSpec(highpassHz = 0.5, mainsHz = mainsHz, lowpassHz = lowpassHz)
 
@@ -78,6 +80,7 @@ class SettingsStore(context: Context) {
             reminderHour = prefs.getInt("reminderHour", d.reminderHour),
             reminderMinute = prefs.getInt("reminderMinute", d.reminderMinute),
             appLock = prefs.getBoolean("appLock", d.appLock),
+            baselineId = prefs.getString("baselineId", null) ?: d.baselineId,
         )
     }
 
@@ -103,5 +106,6 @@ class SettingsStore(context: Context) {
         putInt("reminderHour", s.reminderHour)
         putInt("reminderMinute", s.reminderMinute)
         putBoolean("appLock", s.appLock)
+        putString("baselineId", s.baselineId)
     }
 }

@@ -72,6 +72,7 @@ import kotlin.math.roundToInt
 @Composable
 fun RecordingsScreen(vm: EcgViewModel) {
     val list by vm.recordings.collectAsState()
+    val baselineId = vm.settings.collectAsState().value.baselineId
     val selected = remember { mutableStateListOf<String>() }
     val selecting = selected.isNotEmpty()
     var query by remember { mutableStateOf("") }
@@ -156,6 +157,9 @@ fun RecordingsScreen(vm: EcgViewModel) {
                             Spacer(Modifier.width(8.dp))
                         }
                         Column(Modifier.weight(1f)) {
+                            if (m.id == baselineId) {
+                                Text("★ Baseline", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                            }
                             Text(formatWhen(m.startedAtMillis), style = MaterialTheme.typography.titleMedium)
                             Text(
                                 "${m.durationSec.toInt()} s · signal ${(m.goodSignalFraction * 100).toInt()}% good" +
@@ -206,6 +210,14 @@ fun DetailScreen(vm: EcgViewModel, id: String) {
     }
     val savePdf = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri ->
         writeTo(context, uri, pendingSave); pendingSave = null
+    }
+    val baselineId = vm.settings.collectAsState().value.baselineId
+    var baseline by remember(id, baselineId) { mutableStateOf<Pair<org.openekg.dsp.MedianBeat.Result, Double?>?>(null) }
+    LaunchedEffect(id, baselineId) {
+        baseline = if (baselineId.isNotBlank() && baselineId != id) runCatching {
+            val (bm, _, bf) = vm.load(baselineId)
+            org.openekg.dsp.MedianBeat.compute(bf, bm.sampleRate, bm.rPeaks)?.let { it to bm.heartRateBpm }
+        }.getOrNull() else null
     }
 
     LaunchedEffect(id) {
@@ -285,7 +297,10 @@ fun DetailScreen(vm: EcgViewModel, id: String) {
                 }
             }
         }
-        item { MedianBeatCard(data.filtered, fs, m.rPeaks) }
+        item {
+            MedianBeatCard(data.filtered, fs, m.rPeaks, baseline, m.heartRateBpm,
+                isBaseline = m.id == baselineId, onToggleBaseline = { vm.toggleBaseline(m.id) })
+        }
         item {
             Column(Modifier.padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -365,15 +380,42 @@ private fun RhythmLabel(rhythm: String) {
 }
 
 @Composable
-private fun MedianBeatCard(sig: FloatArray, fs: Int, peaks: IntArray) {
-    val r = remember(sig) { org.openekg.dsp.MedianBeat.compute(sig, fs, peaks) } ?: return
+private fun MedianBeatCard(
+    sig: FloatArray, fs: Int, peaks: IntArray,
+    baseline: Pair<org.openekg.dsp.MedianBeat.Result, Double?>?,
+    currentHr: Double?, isBaseline: Boolean, onToggleBaseline: () -> Unit,
+) {
+    val r = remember(sig) { org.openekg.dsp.MedianBeat.compute(sig, fs, peaks) }
     val colors = LocalEcgColors.current
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Average beat (${r.beats} beats)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Average beat" + (r?.let { " (${it.beats} beats)" } ?: ""),
+                    Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                TextButton(onClick = onToggleBaseline) { Text(if (isBaseline) "★ Baseline" else "Set as baseline") }
+            }
+            if (r == null) {
+                Text("Not enough beats for an average.", style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                return@Column
+            }
+            val overlay = baseline?.first?.beat
             Canvas(Modifier.fillMaxWidth().height(170.dp).clip(RoundedCornerShape(6.dp))
-                .semantics { contentDescription = "Averaged ECG beat" }) {
-                drawEcg(r.beat, 0, r.beat.size, fs, r.beat.size.toFloat() / fs, colors, baselineMv = 0f)
+                .semantics { contentDescription = "Averaged ECG beat" + if (overlay != null) " with baseline overlay" else "" }) {
+                drawEcg(r.beat, 0, r.beat.size, fs, r.beat.size.toFloat() / fs, colors, baselineMv = 0f,
+                    overlay = overlay, overlayColor = colors.none)
+            }
+            if (baseline != null && !isBaseline) {
+                val bHr = baseline.second; val bQrs = baseline.first.qrsMs
+                val parts = buildList {
+                    if (currentHr != null && bHr != null) add("HR %+d bpm".format((currentHr - bHr).toInt()))
+                    if (r.qrsMs != null && bQrs != null) add("QRS %+d ms".format((r.qrsMs - bQrs).toInt()))
+                }
+                Text("vs baseline (grey): " + parts.joinToString(" · ").ifEmpty { "overlaid" },
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+            } else if (isBaseline) {
+                Text("This recording is your baseline. Others compare against it.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
             }
             FlowRow(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                 Metric("R amplitude", r.rAmpMv?.let { "%.2f mV".format(it) })
