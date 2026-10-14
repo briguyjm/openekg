@@ -32,6 +32,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
@@ -169,7 +171,8 @@ fun InsightsScreen(vm: EcgViewModel) {
                     Text("Not enough data for this grouping yet.", style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                 } else {
-                    TrendChart(series, d.avgHr, Modifier.fillMaxWidth().height(180.dp)) { id ->
+                    TrendChart(series, d.avgHr, Modifier.fillMaxWidth().height(180.dp)
+                        .semantics { contentDescription = "Heart rate trend, ${series.size} points" }) { id ->
                         vm.navigate(Screen.Detail(id))
                     }
                     if (grouping == Grouping.RECORDING) {

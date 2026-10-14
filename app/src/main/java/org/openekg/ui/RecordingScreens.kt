@@ -274,7 +274,8 @@ fun DetailScreen(vm: EcgViewModel, id: String) {
             val baseline = if (showRaw) median(signal, from, to) else 0f
             Column {
                 Text("${row * rowSeconds} s", style = MaterialTheme.typography.labelSmall, fontFamily = FontFamily.Monospace)
-                Canvas(Modifier.fillMaxWidth().height(150.dp).clip(RoundedCornerShape(6.dp))) {
+                Canvas(Modifier.fillMaxWidth().height(150.dp).clip(RoundedCornerShape(6.dp))
+                    .semantics { contentDescription = "ECG strip from ${row * rowSeconds} seconds" }) {
                     drawEcg(
                         signal, from, to, fs, rowSeconds.toFloat(), colors,
                         baselineMv = baseline, peaks = m.rPeaks,

@@ -40,6 +40,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -137,7 +139,8 @@ private fun LiveScreen(vm: EcgViewModel, micGranted: Boolean, onRequestMic: () -
             version = vm.engine.traceVersion,
             fs = FmDemodulator.OUTPUT_RATE,
             secondsAcross = 4f,
-            modifier = Modifier.fillMaxWidth().height(260.dp).clip(RoundedCornerShape(12.dp)),
+            modifier = Modifier.fillMaxWidth().height(260.dp).clip(RoundedCornerShape(12.dp))
+                .semantics { contentDescription = "Live ECG waveform" },
         )
 
         RecordControls(vm, status, settings.durationSec, settings.autoStart)
@@ -193,7 +196,10 @@ private fun StatusRow(status: LiveStatus) {
         q == SignalQuality.FAIR -> c.fair to "Weak signal"
         else -> c.none to "No signal"
     }
-    Row(verticalAlignment = Alignment.CenterVertically) {
+    Row(verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.semantics(mergeDescendants = true) {
+            contentDescription = label + (status.heartRate?.let { ", $it beats per minute" } ?: "")
+        }) {
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(12.dp).clip(CircleShape).background(color))
