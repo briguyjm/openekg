@@ -62,6 +62,7 @@ fun OpenEkgApp(vm: EcgViewModel, micGranted: Boolean, onRequestMic: () -> Unit) 
                             is Screen.Detail -> "Recording"
                             is Screen.Annotate -> "Add details"
                             Screen.Insights -> "Insights"
+                            Screen.Health -> "Health profile"
                             Screen.Settings -> "Settings"
                         },
                         maxLines = 1,
@@ -72,10 +73,11 @@ fun OpenEkgApp(vm: EcgViewModel, micGranted: Boolean, onRequestMic: () -> Unit) 
                     if (screen != Screen.Live) TextButton(onClick = { vm.back() }) { Text("‹ Back") }
                 },
                 actions = {
-                    val compact = PaddingValues(horizontal = 8.dp)
+                    val compact = PaddingValues(horizontal = 6.dp)
                     if (screen == Screen.Live) {
                         TextButton(onClick = { vm.navigate(Screen.Recordings) }, contentPadding = compact) { Text("Records") }
                         TextButton(onClick = { vm.navigate(Screen.Insights) }, contentPadding = compact) { Text("Insights") }
+                        TextButton(onClick = { vm.navigate(Screen.Health) }, contentPadding = compact) { Text("Health") }
                         TextButton(onClick = { vm.navigate(Screen.Settings) }, contentPadding = compact) { Text("Settings") }
                     }
                     if (screen == Screen.Recordings) {
@@ -92,6 +94,7 @@ fun OpenEkgApp(vm: EcgViewModel, micGranted: Boolean, onRequestMic: () -> Unit) 
                 is Screen.Detail -> DetailScreen(vm, screen.id)
                 is Screen.Annotate -> AnnotateScreen(vm, screen.id, screen.afterRecording)
                 Screen.Insights -> InsightsScreen(vm)
+                Screen.Health -> HealthScreen(vm)
                 Screen.Settings -> SettingsScreen(vm)
             }
         }

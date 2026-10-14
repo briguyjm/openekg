@@ -11,6 +11,10 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.openekg.data.Measurement
+import org.openekg.data.MeasureType
+import org.openekg.data.Profile
+import org.openekg.data.ProfileStore
 import org.openekg.data.RecordingMeta
 import org.openekg.data.RecordingStore
 import java.io.File
@@ -21,13 +25,20 @@ sealed interface Screen {
     data class Detail(val id: String) : Screen
     data class Annotate(val id: String, val afterRecording: Boolean = false) : Screen
     data object Insights : Screen
+    data object Health : Screen
     data object Settings : Screen
 }
 
 class EcgViewModel(app: Application) : AndroidViewModel(app) {
     val store = RecordingStore(app)
     private val settingsStore = SettingsStore(app)
+    private val profileStore = ProfileStore(app)
     val engine = EcgEngine(app, store, viewModelScope)
+
+    private val _profile = MutableStateFlow(profileStore.loadProfile())
+    val profile = _profile.asStateFlow()
+    private val _measurements = MutableStateFlow(profileStore.loadMeasurements())
+    val measurements = _measurements.asStateFlow()
 
     private val _settings = MutableStateFlow(settingsStore.load())
     val settings = _settings.asStateFlow()
@@ -49,11 +60,39 @@ class EcgViewModel(app: Application) : AndroidViewModel(app) {
         refreshRecordings()
         viewModelScope.launch {
             engine.saved.collect { id ->
+                // Snapshot the current health profile onto the recording, as of now.
+                withContext(Dispatchers.IO) {
+                    val snap = profileStore.snapshot(_profile.value, _measurements.value)
+                    if (!snap.isEmpty) runCatching { store.updateMeta(store.readMeta(id).copy(health = snap)) }
+                }
                 lastSaved = id
                 refreshRecordings()
                 if (_settings.value.questionnaireEnabled) navigate(Screen.Annotate(id, afterRecording = true))
             }
         }
+    }
+
+    fun updateProfile(p: Profile) {
+        _profile.value = p
+        viewModelScope.launch(Dispatchers.IO) { profileStore.saveProfile(p) }
+    }
+
+    fun addMeasurement(type: MeasureType, value: Double, timeMs: Long = System.currentTimeMillis()) {
+        _measurements.value = (_measurements.value + Measurement(timeMs, type, value)).sortedBy { it.timeMs }
+        viewModelScope.launch(Dispatchers.IO) { profileStore.saveMeasurements(_measurements.value) }
+    }
+
+    /** Add a blood-pressure reading as paired systolic/diastolic measurements sharing a timestamp. */
+    fun addBloodPressure(systolic: Double, diastolic: Double, timeMs: Long = System.currentTimeMillis()) {
+        _measurements.value = (_measurements.value +
+            Measurement(timeMs, MeasureType.SYSTOLIC, systolic) +
+            Measurement(timeMs, MeasureType.DIASTOLIC, diastolic)).sortedBy { it.timeMs }
+        viewModelScope.launch(Dispatchers.IO) { profileStore.saveMeasurements(_measurements.value) }
+    }
+
+    fun deleteMeasurement(m: Measurement) {
+        _measurements.value = _measurements.value.filterNot { it === m || (it.timeMs == m.timeMs && it.type == m.type && it.value == m.value) }
+        viewModelScope.launch(Dispatchers.IO) { profileStore.saveMeasurements(_measurements.value) }
     }
 
     fun navigate(to: Screen) {

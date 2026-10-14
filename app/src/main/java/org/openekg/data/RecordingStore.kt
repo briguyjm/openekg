@@ -46,6 +46,8 @@ data class RecordingMeta(
     val ratings: Map<String, Int> = emptyMap(),
     /** Coarse rhythm label (RhythmClassifier.Rhythm.label); experimental, not a diagnosis. */
     val rhythm: String = "Unclassified",
+    /** Health profile values as they were at the time of this recording. */
+    val health: HealthSnapshot? = null,
 ) {
     val durationSec: Double get() = sampleCount.toDouble() / sampleRate
 
@@ -87,6 +89,7 @@ data class RecordingMeta(
         put("tags", JSONArray(tags))
         put("notes", notes)
         put("questionnaire", JSONObject().apply { ratings.forEach { (k, v) -> put(k, v) } })
+        put("health", health?.toJson() ?: JSONObject.NULL)
     }
 
     companion object {
@@ -126,6 +129,7 @@ data class RecordingMeta(
                     buildMap { q.keys().forEach { k -> put(k, q.getInt(k)) } }
                 } ?: emptyMap(),
                 rhythm = o.optString("rhythm", "Unclassified"),
+                health = HealthSnapshot.fromJson(o.optJSONObject("health")),
             )
         }
     }
