@@ -43,7 +43,9 @@ enum class MeasureType(val label: String, val unit: String) {
     WEIGHT("Weight", "kg"),
     SYSTOLIC("Systolic", "mmHg"),
     DIASTOLIC("Diastolic", "mmHg"),
-    CHOLESTEROL("Cholesterol", "mg/dL"),
+    CHOLESTEROL("Total cholesterol", "mg/dL"),
+    HDL("HDL cholesterol", "mg/dL"),
+    LDL("LDL cholesterol", "mg/dL"),
     BLOOD_SUGAR("Blood sugar", "mg/dL"),
 }
 
@@ -66,14 +68,16 @@ data class HealthSnapshot(
     val systolic: Int?,
     val diastolic: Int?,
     val cholesterol: Double?,
+    val hdl: Double?,
+    val ldl: Double?,
     val bloodSugar: Double?,
     val medications: List<String>,
     val medAllergies: List<String>,
     val imperial: Boolean = true,
 ) {
     val isEmpty get() = ageYears == null && sex.isNullOrBlank() && heightCm == null && weightKg == null &&
-        bmi == null && systolic == null && cholesterol == null && bloodSugar == null &&
-        medications.isEmpty() && medAllergies.isEmpty()
+        bmi == null && systolic == null && cholesterol == null && hdl == null && ldl == null &&
+        bloodSugar == null && medications.isEmpty() && medAllergies.isEmpty()
 
     fun toJson() = JSONObject().apply {
         put("age_years", ageYears ?: JSONObject.NULL)
@@ -84,6 +88,8 @@ data class HealthSnapshot(
         put("systolic", systolic ?: JSONObject.NULL)
         put("diastolic", diastolic ?: JSONObject.NULL)
         put("cholesterol_mgdl", cholesterol ?: JSONObject.NULL)
+        put("hdl_mgdl", hdl ?: JSONObject.NULL)
+        put("ldl_mgdl", ldl ?: JSONObject.NULL)
         put("blood_sugar_mgdl", bloodSugar ?: JSONObject.NULL)
         put("medications", JSONArray(medications))
         put("med_allergies", JSONArray(medAllergies))
@@ -101,6 +107,8 @@ data class HealthSnapshot(
                 systolic = it.optIntOrNull("systolic"),
                 diastolic = it.optIntOrNull("diastolic"),
                 cholesterol = it.optDoubleOrNull("cholesterol_mgdl"),
+                hdl = it.optDoubleOrNull("hdl_mgdl"),
+                ldl = it.optDoubleOrNull("ldl_mgdl"),
                 bloodSugar = it.optDoubleOrNull("blood_sugar_mgdl"),
                 medications = it.optJSONArray("medications").toStringList(),
                 medAllergies = it.optJSONArray("med_allergies").toStringList(),
@@ -162,6 +170,8 @@ fun healthSnapshot(profile: Profile, measurements: List<Measurement>, atMs: Long
         systolic = latestMeasure(measurements, MeasureType.SYSTOLIC, atMs)?.toInt(),
         diastolic = latestMeasure(measurements, MeasureType.DIASTOLIC, atMs)?.toInt(),
         cholesterol = latestMeasure(measurements, MeasureType.CHOLESTEROL, atMs),
+        hdl = latestMeasure(measurements, MeasureType.HDL, atMs),
+        ldl = latestMeasure(measurements, MeasureType.LDL, atMs),
         bloodSugar = latestMeasure(measurements, MeasureType.BLOOD_SUGAR, atMs),
         medications = profile.medications,
         medAllergies = profile.medAllergies,
@@ -188,7 +198,9 @@ fun HealthSnapshot.summaryLine(): String = buildList {
     weightKg?.let { add(formatWeight(it, imperial)) }
     bmi?.let { add("BMI %.1f (%s)".format(it, bmiCategory(it))) }
     if (systolic != null && diastolic != null) add("BP $systolic/$diastolic")
-    cholesterol?.let { add("chol ${it.roundToInt()}") }
+    cholesterol?.let { add("total chol ${it.roundToInt()}") }
+    hdl?.let { add("HDL ${it.roundToInt()}") }
+    ldl?.let { add("LDL ${it.roundToInt()}") }
     bloodSugar?.let { add("glucose ${it.roundToInt()}") }
 }.joinToString(" · ")
 

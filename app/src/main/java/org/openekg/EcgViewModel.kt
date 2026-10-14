@@ -90,6 +90,18 @@ class EcgViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch(Dispatchers.IO) { profileStore.saveMeasurements(_measurements.value) }
     }
 
+    /** Add a cholesterol panel; each non-null component is stored sharing a timestamp. */
+    fun addCholesterol(total: Double?, hdl: Double?, ldl: Double?, timeMs: Long = System.currentTimeMillis()) {
+        val add = buildList {
+            total?.let { add(Measurement(timeMs, MeasureType.CHOLESTEROL, it)) }
+            hdl?.let { add(Measurement(timeMs, MeasureType.HDL, it)) }
+            ldl?.let { add(Measurement(timeMs, MeasureType.LDL, it)) }
+        }
+        if (add.isEmpty()) return
+        _measurements.value = (_measurements.value + add).sortedBy { it.timeMs }
+        viewModelScope.launch(Dispatchers.IO) { profileStore.saveMeasurements(_measurements.value) }
+    }
+
     fun deleteMeasurement(m: Measurement) {
         _measurements.value = _measurements.value.filterNot { it === m || (it.timeMs == m.timeMs && it.type == m.type && it.value == m.value) }
         viewModelScope.launch(Dispatchers.IO) { profileStore.saveMeasurements(_measurements.value) }
