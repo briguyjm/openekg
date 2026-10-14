@@ -1,6 +1,8 @@
 package org.openekg.ui
 
 import android.graphics.Paint
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -15,7 +17,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -24,7 +28,9 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
@@ -40,6 +46,7 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
 import org.openekg.EcgViewModel
 import org.openekg.Screen
 import org.openekg.data.Insights
@@ -73,6 +80,17 @@ fun InsightsScreen(vm: EcgViewModel) {
     }
     val d = remember(filtered) { Insights.summarize(filtered) }
 
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var pendingPdf by remember { mutableStateOf<java.io.File?>(null) }
+    val savePdf = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri ->
+        val f = pendingPdf
+        if (uri != null && f != null) runCatching {
+            context.contentResolver.openOutputStream(uri)?.use { out -> f.inputStream().use { it.copyTo(out) } }
+        }
+        pendingPdf = null
+    }
+
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
@@ -95,14 +113,22 @@ fun InsightsScreen(vm: EcgViewModel) {
             return@Column
         }
 
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Summary", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            Button(onClick = {
+                scope.launch { pendingPdf = vm.insightsPdf(filtered); savePdf.launch("openekg-insights.pdf") }
+            }) { Text("Export PDF") }
+        }
+
         // Rich summary tiles
+        val cs = MaterialTheme.colorScheme
         FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Tile("${d.count}", "readings")
-            Tile(d.avgHr?.let { "${it.roundToInt()}" + (d.stdHr?.let { s -> " ±${s.roundToInt()}" } ?: "") } ?: "—", "avg bpm")
-            Tile(d.medianHr?.let { "${it.roundToInt()}" } ?: "—", "median bpm")
-            Tile(d.restingHr?.let { "${it.roundToInt()}" } ?: "—", "resting bpm")
-            Tile(if (d.minHr != null) "${d.minHr.roundToInt()}–${d.maxHr!!.roundToInt()}" else "—", "range")
-            Tile("${(d.reliableFraction * 100).roundToInt()}%", "reliable")
+            Tile("${d.count}", "readings", cs.primaryContainer, cs.onPrimaryContainer)
+            Tile(d.avgHr?.let { "${it.roundToInt()}" + (d.stdHr?.let { s -> " ±${s.roundToInt()}" } ?: "") } ?: "—", "avg bpm", cs.tertiaryContainer, cs.onTertiaryContainer)
+            Tile(d.medianHr?.let { "${it.roundToInt()}" } ?: "—", "median bpm", cs.secondaryContainer, cs.onSecondaryContainer)
+            Tile(d.restingHr?.let { "${it.roundToInt()}" } ?: "—", "resting bpm", cs.primaryContainer, cs.onPrimaryContainer)
+            Tile(if (d.minHr != null) "${d.minHr.roundToInt()}–${d.maxHr!!.roundToInt()}" else "—", "bpm range", cs.tertiaryContainer, cs.onTertiaryContainer)
+            Tile("${(d.reliableFraction * 100).roundToInt()}%", "clean signal", cs.secondaryContainer, cs.onSecondaryContainer)
         }
         d.firstMs?.let { Text("${fmtDate(it)} – ${fmtDate(d.lastMs!!)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
 
@@ -180,11 +206,11 @@ fun InsightsScreen(vm: EcgViewModel) {
 }
 
 @Composable
-private fun Tile(value: String, label: String) {
-    Card(Modifier.width(104.dp)) {
+private fun Tile(value: String, label: String, container: Color, onContainer: Color) {
+    Card(Modifier.width(104.dp), colors = CardDefaults.cardColors(containerColor = container)) {
         Column(Modifier.padding(12.dp)) {
-            Text(value, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, maxLines = 1)
-            Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(value, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, maxLines = 1, color = onContainer)
+            Text(label, style = MaterialTheme.typography.labelSmall, color = onContainer.copy(alpha = 0.8f))
         }
     }
 }
@@ -253,7 +279,7 @@ private fun TrendChart(points: List<Pt>, avg: Double?, modifier: Modifier, onOpe
 
 @Composable
 private fun HistogramChart(bins: List<Insights.Bin>, modifier: Modifier) {
-    val fill = MaterialTheme.colorScheme.primary
+    val fill = MaterialTheme.colorScheme.tertiary
     val axis = MaterialTheme.colorScheme.onSurfaceVariant
     Canvas(modifier) {
         val maxC = bins.maxOf { it.count }.coerceAtLeast(1)

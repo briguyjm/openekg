@@ -70,17 +70,11 @@ fun RecordingsScreen(vm: EcgViewModel) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     var pendingSave by remember { mutableStateOf<File?>(null) }
-    val saveLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.CreateDocument("application/zip")
-    ) { uri ->
-        val f = pendingSave
-        if (uri != null && f != null) {
-            runCatching {
-                context.contentResolver.openOutputStream(uri)?.use { out -> f.inputStream().use { it.copyTo(out) } }
-            }
-        }
-        pendingSave = null
-        selected.clear()
+    val saveZipLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
+        writeTo(context, uri, pendingSave); pendingSave = null; selected.clear()
+    }
+    val savePdfLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri ->
+        writeTo(context, uri, pendingSave); pendingSave = null; selected.clear()
     }
 
     if (list.isEmpty()) {
@@ -92,28 +86,21 @@ fun RecordingsScreen(vm: EcgViewModel) {
     Column(Modifier.fillMaxSize()) {
         if (selecting) {
             Row(
-                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp, top = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Text("${selected.size} selected", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-                TextButton(onClick = { selected.clear(); selected.addAll(list.map { it.id }) }) { Text("All") }
-                TextButton(onClick = { selected.clear() }) { Text("Cancel") }
+                Text("${selected.size} selected", style = MaterialTheme.typography.titleSmall)
+                Spacer(Modifier.weight(1f))
+                TextButton(onClick = { if (selected.size == list.size) selected.clear() else { selected.clear(); selected.addAll(list.map { it.id }) } },
+                    contentPadding = PaddingValues(horizontal = 8.dp)) { Text(if (selected.size == list.size) "None" else "All") }
                 TextButton(onClick = {
                     val ids = selected.toList()
-                    scope.launch {
-                        val zip = vm.bulkExport(ids)
-                        shareFile(context, zip, "application/zip", "OpenEKG export (${ids.size})", "Share recordings")
-                        selected.clear()
-                    }
-                }) { Text("Share") }
+                    scope.launch { pendingSave = vm.bundlePdf(ids); savePdfLauncher.launch("openekg-report-${ids.size}.pdf") }
+                }, contentPadding = PaddingValues(horizontal = 8.dp)) { Text("PDF") }
                 Button(onClick = {
                     val ids = selected.toList()
-                    scope.launch {
-                        pendingSave = vm.bulkExport(ids)
-                        saveLauncher.launch("openekg-export-${ids.size}.zip")
-                    }
-                }) { Text("Save") }
+                    scope.launch { pendingSave = vm.bulkExport(ids); saveZipLauncher.launch("openekg-export-${ids.size}.zip") }
+                }, contentPadding = PaddingValues(horizontal = 12.dp)) { Text("Data") }
             }
         }
         LazyColumn(

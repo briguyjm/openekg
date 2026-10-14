@@ -137,6 +137,17 @@ class EcgViewModel(app: Application) : AndroidViewModel(app) {
 
     suspend fun bulkExport(ids: List<String>): File = withContext(Dispatchers.IO) { store.bulkExport(ids) }
 
+    suspend fun insightsPdf(metas: List<RecordingMeta>): File = withContext(Dispatchers.IO) {
+        org.openekg.data.PdfReport.buildInsightsReport(getApplication(), metas,
+            File(getApplication<Application>().cacheDir, "share"))
+    }
+
+    suspend fun bundlePdf(ids: List<String>): File = withContext(Dispatchers.IO) {
+        val items = ids.map { val m = store.readMeta(it); m to store.readSignals(it).second }
+        org.openekg.data.PdfReport.buildBundleReport(getApplication(), items,
+            File(getApplication<Application>().cacheDir, "share"))
+    }
+
     fun delete(id: String) {
         viewModelScope.launch {
             withContext(Dispatchers.IO) { store.delete(id) }
