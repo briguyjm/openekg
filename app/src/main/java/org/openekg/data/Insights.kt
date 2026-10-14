@@ -14,7 +14,7 @@ object Insights {
         val correlation: Double?,     // Pearson r of rating vs heart rate (null if <3 points or no spread)
         val avgHrByRating: Map<Int, Double>,
     )
-    data class Point(val id: String, val timeMs: Long, val hr: Double)
+    data class Point(val id: String, val timeMs: Long, val hr: Double, val rhythm: String)
     data class Bucket(val startMs: Long, val label: String, val count: Int, val avgHr: Double?)
     data class Bin(val lo: Int, val hi: Int, val count: Int)
 
@@ -44,7 +44,7 @@ object Insights {
     fun summarize(metas: List<RecordingMeta>, zone: ZoneId = ZoneId.systemDefault()): Data {
         val reliable = metas.filter { it.heartRateReliable && it.heartRateBpm != null }
         val hrs = reliable.mapNotNull { it.heartRateBpm }.sorted()
-        val trend = reliable.map { Point(it.id, it.startedAtMillis, it.heartRateBpm!!) }.sortedBy { it.timeMs }
+        val trend = reliable.map { Point(it.id, it.startedAtMillis, it.heartRateBpm!!, it.rhythm) }.sortedBy { it.timeMs }
 
         val tagStats = metas.flatMap { m -> m.tags.map { it to m } }
             .groupBy({ it.first }, { it.second })

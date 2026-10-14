@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -57,7 +58,7 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 
 private enum class Grouping(val label: String) { RECORDING("Per reading"), DAY("Daily"), WEEK("Weekly") }
-private data class Pt(val x: Long, val y: Double, val id: String?)
+private data class Pt(val x: Long, val y: Double, val id: String?, val color: Color)
 
 @Composable
 fun InsightsScreen(vm: EcgViewModel) {
@@ -122,6 +123,16 @@ fun InsightsScreen(vm: EcgViewModel) {
 
         // Rich summary tiles
         val cs = MaterialTheme.colorScheme
+        val ec = LocalEcgColors.current
+        val colorFor: (String) -> Color = { r ->
+            when (r) {
+                "Normal sinus rhythm" -> ec.good
+                "Bradycardia", "Tachycardia" -> ec.fair
+                "Possible AFib" -> cs.error
+                else -> cs.onSurfaceVariant
+            }
+        }
+        val flagged = d.rhythmCounts.filter { it.first != "Normal sinus rhythm" && it.first != "Unclassified" }.sumOf { it.second }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Tile("${d.count}", "readings", cs.primaryContainer, cs.onPrimaryContainer)
             Tile(d.avgHr?.let { "${it.roundToInt()}" + (d.stdHr?.let { s -> " ±${s.roundToInt()}" } ?: "") } ?: "—", "avg bpm", cs.tertiaryContainer, cs.onTertiaryContainer)
@@ -129,6 +140,9 @@ fun InsightsScreen(vm: EcgViewModel) {
             Tile(d.restingHr?.let { "${it.roundToInt()}" } ?: "—", "resting bpm", cs.primaryContainer, cs.onPrimaryContainer)
             Tile(if (d.minHr != null) "${d.minHr.roundToInt()}–${d.maxHr!!.roundToInt()}" else "—", "bpm range", cs.tertiaryContainer, cs.onTertiaryContainer)
             Tile("${(d.reliableFraction * 100).roundToInt()}%", "clean signal", cs.secondaryContainer, cs.onSecondaryContainer)
+            if (d.rhythmCounts.any { it.first != "Unclassified" })
+                Tile("$flagged", "flagged", if (flagged > 0) cs.errorContainer else cs.secondaryContainer,
+                    if (flagged > 0) cs.onErrorContainer else cs.onSecondaryContainer)
         }
         d.firstMs?.let { Text("${fmtDate(it)} – ${fmtDate(d.lastMs!!)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
 
@@ -140,9 +154,9 @@ fun InsightsScreen(vm: EcgViewModel) {
             }
         }
         val series = when (grouping) {
-            Grouping.RECORDING -> d.hrTrend.map { Pt(it.timeMs, it.hr, it.id) }
-            Grouping.DAY -> d.perDay.mapNotNull { b -> b.avgHr?.let { Pt(b.startMs, it, null) } }
-            Grouping.WEEK -> d.perWeek.mapNotNull { b -> b.avgHr?.let { Pt(b.startMs, it, null) } }
+            Grouping.RECORDING -> d.hrTrend.map { Pt(it.timeMs, it.hr, it.id, colorFor(it.rhythm)) }
+            Grouping.DAY -> d.perDay.mapNotNull { b -> b.avgHr?.let { Pt(b.startMs, it, null, cs.primary) } }
+            Grouping.WEEK -> d.perWeek.mapNotNull { b -> b.avgHr?.let { Pt(b.startMs, it, null, cs.primary) } }
         }
         Card(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(12.dp)) {
@@ -154,8 +168,11 @@ fun InsightsScreen(vm: EcgViewModel) {
                         vm.navigate(Screen.Detail(id))
                     }
                     if (grouping == Grouping.RECORDING) {
-                        Text("Tap a point to open that reading.", style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            LegendDot(ec.good, "Normal"); LegendDot(ec.fair, "Brady/Tachy"); LegendDot(cs.error, "AFib?")
+                        }
+                        Text("Dots are coloured by rhythm. Tap one to open that reading.",
+                            style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
             }
@@ -186,7 +203,7 @@ fun InsightsScreen(vm: EcgViewModel) {
                 rhythms.forEach { (label, n) ->
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(label, Modifier.width(140.dp), style = MaterialTheme.typography.bodyMedium)
-                        Bar(n.toFloat() / maxC, Modifier.weight(1f).height(16.dp))
+                        Bar(n.toFloat() / maxC, Modifier.weight(1f).height(16.dp), fill = colorFor(label))
                         Text("  $n", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
@@ -289,7 +306,7 @@ private fun TrendChart(points: List<Pt>, avg: Double?, modifier: Modifier, onOpe
             if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
         }
         drawPath(path, line, style = Stroke(width = 3f, cap = StrokeCap.Round, join = StrokeJoin.Round))
-        points.forEach { drawCircle(line, 3.5f, Offset(px(it.x), py(it.y))) }
+        points.forEach { drawCircle(it.color, 4f, Offset(px(it.x), py(it.y))) }
     }
 }
 
@@ -333,9 +350,16 @@ private fun FrequencyChart(days: List<Insights.Bucket>, modifier: Modifier) {
 }
 
 @Composable
-private fun Bar(frac: Float, modifier: Modifier) {
+private fun LegendDot(color: Color, label: String) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Canvas(Modifier.size(10.dp)) { drawCircle(color) }
+        Text(" $label", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+@Composable
+private fun Bar(frac: Float, modifier: Modifier, fill: Color = MaterialTheme.colorScheme.primary) {
     val track = MaterialTheme.colorScheme.surfaceVariant
-    val fill = MaterialTheme.colorScheme.primary
     Canvas(modifier) {
         val r = size.height / 2
         drawRoundRect(track, size = size, cornerRadius = CornerRadius(r, r))
