@@ -436,7 +436,7 @@ fun formatWhen(ms: Long): String =
 private fun dayLabel(ms: Long): String =
     DateFormat.getDateInstance(DateFormat.FULL).format(Date(ms))
 
-private fun stamp(): String =
+fun stamp(): String =
     java.text.SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date())
 
 private fun writeTo(context: android.content.Context, uri: android.net.Uri?, file: File?) {

@@ -34,6 +34,7 @@ class EcgViewModel(app: Application) : AndroidViewModel(app) {
     val store = RecordingStore(app)
     private val settingsStore = SettingsStore(app)
     private val profileStore = ProfileStore(app)
+    private val backupManager = org.openekg.data.BackupManager(app)
     val engine = EcgEngine(app, store, viewModelScope)
 
     private val _profile = MutableStateFlow(profileStore.loadProfile())
@@ -170,6 +171,17 @@ class EcgViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             _recordings.value = withContext(Dispatchers.IO) { store.list() }
         }
+    }
+
+    suspend fun backup(out: java.io.OutputStream) = withContext(Dispatchers.IO) { backupManager.backup(out) }
+
+    suspend fun restore(input: java.io.InputStream): Int {
+        val n = withContext(Dispatchers.IO) { backupManager.restore(input) }
+        _settings.value = settingsStore.load()
+        _profile.value = withContext(Dispatchers.IO) { profileStore.loadProfile() }
+        _measurements.value = withContext(Dispatchers.IO) { profileStore.loadMeasurements() }
+        refreshRecordings()
+        return n
     }
 
     suspend fun meta(id: String): RecordingMeta = withContext(Dispatchers.IO) { store.readMeta(id) }

@@ -9,8 +9,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.InputChip
@@ -20,12 +23,16 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -133,10 +140,49 @@ fun SettingsScreen(vm: EcgViewModel) {
         }
 
         HorizontalDivider()
+        Section("Backup")
+        val context = LocalContext.current
+        val scope = rememberCoroutineScope()
+        var restoreUri by remember { mutableStateOf<android.net.Uri?>(null) }
+        var message by remember { mutableStateOf<String?>(null) }
+        val backupLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
+            if (uri != null) scope.launch {
+                runCatching { context.contentResolver.openOutputStream(uri)?.use { vm.backup(it) } }
+                message = "Backup saved."
+            }
+        }
+        val restoreLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+            if (uri != null) restoreUri = uri
+        }
+        Text("Includes all recordings, audio, health profile, and settings.",
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            OutlinedButton(onClick = { backupLauncher.launch("openekg-backup-${stamp()}.zip") }) { Text("Back up all data") }
+            OutlinedButton(onClick = { restoreLauncher.launch(arrayOf("application/zip", "*/*")) }) { Text("Restore…") }
+        }
+        message?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary) }
+        restoreUri?.let { uri ->
+            AlertDialog(
+                onDismissRequest = { restoreUri = null },
+                title = { Text("Restore backup?") },
+                text = { Text("This adds the backup's recordings and overwrites the health profile and settings with the backup's versions.") },
+                confirmButton = {
+                    TextButton(onClick = {
+                        restoreUri = null
+                        scope.launch {
+                            val n = runCatching { context.contentResolver.openInputStream(uri)?.use { vm.restore(it) } ?: 0 }.getOrDefault(-1)
+                            message = if (n >= 0) "Restored ($n files)." else "Restore failed."
+                        }
+                    }) { Text("Restore") }
+                },
+                dismissButton = { TextButton(onClick = { restoreUri = null }) { Text("Cancel") } },
+            )
+        }
+
+        HorizontalDivider()
         Section("Storage")
-        Text(vm.store.root.absolutePath, style = MaterialTheme.typography.bodySmall)
         Text(
-            "Copy to a computer with:\nadb pull ${vm.store.root.absolutePath.replace("/storage/emulated/0", "/sdcard")}",
+            "Recordings also pull to a computer with:\nadb pull ${vm.store.root.absolutePath.replace("/storage/emulated/0", "/sdcard")}",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
