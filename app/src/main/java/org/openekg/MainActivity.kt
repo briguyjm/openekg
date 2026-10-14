@@ -11,7 +11,11 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
@@ -25,10 +29,18 @@ import org.openekg.ui.theme.OpenEkgTheme
 class MainActivity : ComponentActivity() {
     private val vm: EcgViewModel by viewModels()
     private var micGranted by mutableStateOf(false)
+    private var locked by mutableStateOf(false)
+    private var unlocked = false
+    private var authInProgress = false
 
     private val requestMic = registerForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
         micGranted = ok
         vm.onForeground(true, ok)
+    }
+
+    private val unlockPrompt = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        authInProgress = false
+        if (result.resultCode == RESULT_OK) { unlocked = true; locked = false }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -40,10 +52,27 @@ class MainActivity : ComponentActivity() {
         handleIntent(intent)
         setContent {
             OpenEkgTheme {
-                BackHandler(enabled = vm.screen != Screen.Live) { vm.back() }
-                OpenEkgApp(vm, micGranted, onRequestMic = { requestMic.launch(Manifest.permission.RECORD_AUDIO) })
+                if (locked) {
+                    LockScreen(onUnlock = { promptUnlock() })
+                } else {
+                    BackHandler(enabled = vm.screen != Screen.Live) { vm.back() }
+                    OpenEkgApp(vm, micGranted, onRequestMic = { requestMic.launch(Manifest.permission.RECORD_AUDIO) })
+                }
             }
         }
+    }
+
+    private fun lockRequired(): Boolean {
+        val km = getSystemService(android.app.KeyguardManager::class.java)
+        return vm.settings.value.appLock && km?.isDeviceSecure == true
+    }
+
+    private fun promptUnlock() {
+        val km = getSystemService(android.app.KeyguardManager::class.java) ?: return
+        @Suppress("DEPRECATION")
+        val intent = km.createConfirmDeviceCredentialIntent("OpenEKG", "Unlock to view your ECG data") ?: return
+        authInProgress = true
+        unlockPrompt.launch(intent)
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -54,10 +83,12 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         micGranted = hasMic()
+        if (lockRequired() && !unlocked && !authInProgress) { locked = true; promptUnlock() }
         vm.onForeground(true, micGranted)
     }
 
     override fun onStop() {
+        if (!authInProgress) unlocked = false   // re-lock next time we come to the foreground
         vm.onForeground(false, micGranted)
         super.onStop()
     }
@@ -74,4 +105,17 @@ class MainActivity : ComponentActivity() {
 
     private fun hasMic() =
         ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+}
+
+@androidx.compose.runtime.Composable
+private fun LockScreen(onUnlock: () -> Unit) {
+    androidx.compose.foundation.layout.Column(
+        androidx.compose.ui.Modifier.fillMaxSize().padding(32.dp),
+        verticalArrangement = androidx.compose.foundation.layout.Arrangement.Center,
+        horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally,
+    ) {
+        androidx.compose.material3.Text("OpenEKG is locked", style = androidx.compose.material3.MaterialTheme.typography.titleLarge)
+        androidx.compose.foundation.layout.Spacer(androidx.compose.ui.Modifier.height(16.dp))
+        androidx.compose.material3.Button(onClick = onUnlock) { androidx.compose.material3.Text("Unlock") }
+    }
 }

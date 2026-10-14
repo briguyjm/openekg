@@ -158,6 +158,12 @@ fun SettingsScreen(vm: EcgViewModel) {
         }
 
         HorizontalDivider()
+        Section("Privacy")
+        SwitchRow("Lock the app (device PIN / biometric)", s.appLock) { v -> set { it.copy(appLock = v) } }
+        Text("Requires unlocking each time you open OpenEKG. Needs a screen lock set on the device. Exports and backups are not affected.",
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+
+        HorizontalDivider()
         Section("Backup")
         val context = LocalContext.current
         val scope = rememberCoroutineScope()

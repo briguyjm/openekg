@@ -29,6 +29,7 @@ data class AppSettings(
     val reminderEnabled: Boolean = false,
     val reminderHour: Int = 9,
     val reminderMinute: Int = 0,
+    val appLock: Boolean = false,
 ) {
     val filterSpec get() = EcgFilterSpec(highpassHz = 0.5, mainsHz = mainsHz, lowpassHz = lowpassHz)
 
@@ -76,6 +77,7 @@ class SettingsStore(context: Context) {
             reminderEnabled = prefs.getBoolean("reminderEnabled", d.reminderEnabled),
             reminderHour = prefs.getInt("reminderHour", d.reminderHour),
             reminderMinute = prefs.getInt("reminderMinute", d.reminderMinute),
+            appLock = prefs.getBoolean("appLock", d.appLock),
         )
     }
 
@@ -100,5 +102,6 @@ class SettingsStore(context: Context) {
         putBoolean("reminderEnabled", s.reminderEnabled)
         putInt("reminderHour", s.reminderHour)
         putInt("reminderMinute", s.reminderMinute)
+        putBoolean("appLock", s.appLock)
     }
 }
