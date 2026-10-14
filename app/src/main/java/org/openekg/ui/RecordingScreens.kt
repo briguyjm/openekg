@@ -95,11 +95,11 @@ fun RecordingsScreen(vm: EcgViewModel) {
                     contentPadding = PaddingValues(horizontal = 8.dp)) { Text(if (selected.size == list.size) "None" else "All") }
                 TextButton(onClick = {
                     val ids = selected.toList()
-                    scope.launch { pendingSave = vm.bundlePdf(ids); savePdfLauncher.launch("openekg-report-${ids.size}.pdf") }
+                    scope.launch { pendingSave = vm.bundlePdf(ids); savePdfLauncher.launch("openekg-report-${stamp()}.pdf") }
                 }, contentPadding = PaddingValues(horizontal = 8.dp)) { Text("PDF") }
                 Button(onClick = {
                     val ids = selected.toList()
-                    scope.launch { pendingSave = vm.bulkExport(ids); saveZipLauncher.launch("openekg-export-${ids.size}.zip") }
+                    scope.launch { pendingSave = vm.bulkExport(ids); saveZipLauncher.launch("openekg-export-${stamp()}.zip") }
                 }, contentPadding = PaddingValues(horizontal = 12.dp)) { Text("Data") }
             }
         }
@@ -307,12 +307,12 @@ private fun AnnotationsCard(vm: EcgViewModel, m: RecordingMeta) {
                         m.tags.forEach { AssistChip(onClick = {}, label = { Text(it) }) }
                     }
                 }
+                if (m.notes.isNotBlank()) {
+                    Text(m.notes, style = MaterialTheme.typography.bodyMedium)
+                }
                 if (m.ratings.isNotEmpty()) {
                     Text(m.ratings.entries.joinToString("   ") { "${it.key} ${it.value}/5" },
                         style = MaterialTheme.typography.bodyMedium)
-                }
-                if (m.notes.isNotBlank()) {
-                    Text(m.notes, style = MaterialTheme.typography.bodyMedium)
                 }
             }
         }
@@ -327,6 +327,9 @@ private fun median(x: FloatArray, from: Int, to: Int): Float {
 
 fun formatWhen(ms: Long): String =
     DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(ms))
+
+private fun stamp(): String =
+    java.text.SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date())
 
 private fun writeTo(context: android.content.Context, uri: android.net.Uri?, file: File?) {
     if (uri == null || file == null) return

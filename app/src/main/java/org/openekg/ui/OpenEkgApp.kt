@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -62,20 +63,23 @@ fun OpenEkgApp(vm: EcgViewModel, micGranted: Boolean, onRequestMic: () -> Unit) 
                             is Screen.Annotate -> "Add details"
                             Screen.Insights -> "Insights"
                             Screen.Settings -> "Settings"
-                        }
+                        },
+                        maxLines = 1,
+                        softWrap = false,
                     )
                 },
                 navigationIcon = {
                     if (screen != Screen.Live) TextButton(onClick = { vm.back() }) { Text("‹ Back") }
                 },
                 actions = {
+                    val compact = PaddingValues(horizontal = 8.dp)
                     if (screen == Screen.Live) {
-                        TextButton(onClick = { vm.navigate(Screen.Recordings) }) { Text("Recordings") }
-                        TextButton(onClick = { vm.navigate(Screen.Insights) }) { Text("Insights") }
-                        TextButton(onClick = { vm.navigate(Screen.Settings) }) { Text("Settings") }
+                        TextButton(onClick = { vm.navigate(Screen.Recordings) }, contentPadding = compact) { Text("Records") }
+                        TextButton(onClick = { vm.navigate(Screen.Insights) }, contentPadding = compact) { Text("Insights") }
+                        TextButton(onClick = { vm.navigate(Screen.Settings) }, contentPadding = compact) { Text("Settings") }
                     }
                     if (screen == Screen.Recordings) {
-                        TextButton(onClick = { vm.navigate(Screen.Insights) }) { Text("Insights") }
+                        TextButton(onClick = { vm.navigate(Screen.Insights) }, contentPadding = compact) { Text("Insights") }
                     }
                 },
             )
