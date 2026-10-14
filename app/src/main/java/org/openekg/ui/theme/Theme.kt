@@ -9,7 +9,14 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.material3.Typography
+import androidx.compose.ui.text.ExperimentalTextApi
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontVariation
+import androidx.compose.ui.text.font.FontWeight
+import org.openekg.R
 
 @Immutable
 data class EcgColors(
@@ -113,8 +120,31 @@ private val DarkTokens = OekgColors(
     paperLine = Color(0xFF2C3135), overlay = Color(0xF01B1E21), waitRing = Color(0xFF4A5866),
 )
 
-/** Numerals (heart rate, timers, stats) use a monospace face, as in the design. */
-val MonoFamily: FontFamily = FontFamily.Monospace
+/** IBM Plex Sans (variable font, one file for all weights) — the design's UI face. */
+@OptIn(ExperimentalTextApi::class)
+val SansFamily: FontFamily = FontFamily(
+    listOf(FontWeight.Normal, FontWeight.Medium, FontWeight.SemiBold, FontWeight.Bold).map { w ->
+        Font(R.font.ibm_plex_sans, w, variationSettings = FontVariation.Settings(FontVariation.weight(w.weight)))
+    }
+)
+
+/** Numerals (heart rate, timers, stats) use IBM Plex Mono, as in the design. */
+val MonoFamily: FontFamily = FontFamily(
+    Font(R.font.ibm_plex_mono_regular, FontWeight.Normal),
+    Font(R.font.ibm_plex_mono_medium, FontWeight.Medium),
+    Font(R.font.ibm_plex_mono_semibold, FontWeight.SemiBold),
+)
+
+private val PlexTypography = Typography().run {
+    fun TextStyle.plex() = copy(fontFamily = SansFamily)
+    copy(
+        displayLarge = displayLarge.plex(), displayMedium = displayMedium.plex(), displaySmall = displaySmall.plex(),
+        headlineLarge = headlineLarge.plex(), headlineMedium = headlineMedium.plex(), headlineSmall = headlineSmall.plex(),
+        titleLarge = titleLarge.plex(), titleMedium = titleMedium.plex(), titleSmall = titleSmall.plex(),
+        bodyLarge = bodyLarge.plex(), bodyMedium = bodyMedium.plex(), bodySmall = bodySmall.plex(),
+        labelLarge = labelLarge.plex(), labelMedium = labelMedium.plex(), labelSmall = labelSmall.plex(),
+    )
+}
 
 val LocalEcgColors = staticCompositionLocalOf { LightEcg }
 val LocalOekg = staticCompositionLocalOf { LightTokens }
@@ -143,6 +173,6 @@ fun OpenEkgTheme(dark: Boolean = isSystemInDarkTheme(), content: @Composable () 
         LocalEcgColors provides if (dark) DarkEcg else LightEcg,
         LocalOekg provides tokens,
     ) {
-        MaterialTheme(colorScheme = tokens.scheme(dark), content = content)
+        MaterialTheme(colorScheme = tokens.scheme(dark), typography = PlexTypography, content = content)
     }
 }

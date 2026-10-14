@@ -377,6 +377,7 @@ private fun VitalCard(title: String, series: List<Pair<Long, Double>>, series2: 
 private fun MiniTrend(s1: List<Pair<Long, Double>>, s2: List<Pair<Long, Double>>, c1: Color, c2: Color, modifier: Modifier) {
     val grid = LocalOekg.current.line
     val axis = LocalOekg.current.ink2
+    val tf = rememberPlexMono()
     Canvas(modifier) {
         val all = s1 + s2
         val lo = all.minOf { it.second }; val hi = all.maxOf { it.second }
@@ -386,7 +387,7 @@ private fun MiniTrend(s1: List<Pair<Long, Double>>, s2: List<Pair<Long, Double>>
         val padL = 30f; val padB = 14f
         fun px(t: Long) = padL + (size.width - padL) * (t - tMin).toFloat() / tspan
         fun py(v: Double) = (size.height - padB) * (1 - (v - lo) / yspan).toFloat()
-        val axisPaint = monoPaint(axis, 10.dp.toPx())
+        val axisPaint = monoPaint(axis, 10.dp.toPx(), tf)
         listOf(lo, (lo + hi) / 2, hi).forEach { v ->
             val y = py(v); drawLine(grid, Offset(padL, y), Offset(size.width, y), 1f)
             label(if (v % 1.0 == 0.0) "${v.roundToInt()}" else "%.1f".format(v), 0f, y + 5f, axisPaint)
@@ -407,8 +408,15 @@ private fun MiniTrend(s1: List<Pair<Long, Double>>, s2: List<Pair<Long, Double>>
 private fun DrawScope.label(text: String, x: Float, y: Float, paint: Paint) =
     drawContext.canvas.nativeCanvas.drawText(text, x, y, paint)
 
-private fun monoPaint(color: Color, px: Float, align: Paint.Align = Paint.Align.LEFT) = Paint().apply {
-    this.color = color.toArgb(); textSize = px; isAntiAlias = true; typeface = android.graphics.Typeface.MONOSPACE; textAlign = align
+private fun monoPaint(color: Color, px: Float, tf: android.graphics.Typeface?, align: Paint.Align = Paint.Align.LEFT) = Paint().apply {
+    this.color = color.toArgb(); textSize = px; isAntiAlias = true; typeface = tf ?: android.graphics.Typeface.MONOSPACE; textAlign = align
+}
+
+/** IBM Plex Mono as a platform Typeface, for axis labels drawn on the native canvas. */
+@Composable
+private fun rememberPlexMono(): android.graphics.Typeface? {
+    val ctx = LocalContext.current
+    return remember { runCatching { androidx.core.content.res.ResourcesCompat.getFont(ctx, org.openekg.R.font.ibm_plex_mono_regular) }.getOrNull() }
 }
 
 /** Gridline step and bounds that land on round bpm values. */
@@ -429,6 +437,7 @@ private fun TrendChart(points: List<Pt>, avg: Double?, modifier: Modifier, onOpe
     val (lo, hi, step) = remember(points) { niceRange(points.minOf { it.y }, points.maxOf { it.y }) }
     val tMin = points.minOf { it.x }; val tMax = points.maxOf { it.x }
     val tspan = (tMax - tMin).coerceAtLeast(1L)
+    val tf = rememberPlexMono()
     Canvas(
         modifier.pointerInput(points) {
             detectTapGestures { tap ->
@@ -447,7 +456,7 @@ private fun TrendChart(points: List<Pt>, avg: Double?, modifier: Modifier, onOpe
         fun px(x: Long) = padL + plotW * (x - tMin).toFloat() / tspan
         fun py(v: Double) = padT + (plotH * (1 - (v - lo) / (hi - lo))).toFloat()
 
-        val axisPaint = monoPaint(axis, 10.dp.toPx())
+        val axisPaint = monoPaint(axis, 10.dp.toPx(), tf)
         var g = lo
         while (g <= hi + 0.01) {
             val y = py(g)
@@ -459,12 +468,12 @@ private fun TrendChart(points: List<Pt>, avg: Double?, modifier: Modifier, onOpe
             val y = py(it)
             drawLine(t.primary, Offset(padL, y), Offset(size.width, y), 1.2.dp.toPx(),
                 pathEffect = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 4.dp.toPx())))
-            label("avg ${it.roundToInt()}", size.width, y - 4.dp.toPx(), monoPaint(t.primary, 10.dp.toPx(), Paint.Align.RIGHT))
+            label("avg ${it.roundToInt()}", size.width, y - 4.dp.toPx(), monoPaint(t.primary, 10.dp.toPx(), tf, Paint.Align.RIGHT))
         }
         val yLbl = size.height - 2.dp.toPx()
         label(fmtMonthDay(tMin), padL, yLbl, axisPaint)
-        label(fmtMonthDay(tMin + tspan / 2), padL + plotW / 2, yLbl, monoPaint(axis, 10.dp.toPx(), Paint.Align.CENTER))
-        label(fmtMonthDay(tMax), size.width, yLbl, monoPaint(axis, 10.dp.toPx(), Paint.Align.RIGHT))
+        label(fmtMonthDay(tMin + tspan / 2), padL + plotW / 2, yLbl, monoPaint(axis, 10.dp.toPx(), tf, Paint.Align.CENTER))
+        label(fmtMonthDay(tMax), size.width, yLbl, monoPaint(axis, 10.dp.toPx(), tf, Paint.Align.RIGHT))
         val path = Path()
         points.forEachIndexed { i, p ->
             val x = px(p.x); val y = py(p.y)
@@ -484,11 +493,12 @@ private fun TrendChart(points: List<Pt>, avg: Double?, modifier: Modifier, onOpe
 private fun HistogramChart(bins: List<Insights.Bin>, modifier: Modifier) {
     val fill = LocalOekg.current.primary
     val axis = LocalOekg.current.ink2
+    val tf = rememberPlexMono()
     Canvas(modifier) {
         val maxC = bins.maxOf { it.count }.coerceAtLeast(1)
         val padB = 18f
         val bw = size.width / bins.size
-        val axisPaint = monoPaint(axis, 10.dp.toPx(), Paint.Align.CENTER)
+        val axisPaint = monoPaint(axis, 10.dp.toPx(), tf, Paint.Align.CENTER)
         bins.forEachIndexed { i, b ->
             val h = (size.height - padB) * b.count / maxC
             val x = i * bw
@@ -503,11 +513,12 @@ private fun HistogramChart(bins: List<Insights.Bin>, modifier: Modifier) {
 private fun FrequencyChart(days: List<Insights.Bucket>, modifier: Modifier) {
     val fill = LocalOekg.current.primary
     val axis = LocalOekg.current.ink2
+    val tf = rememberPlexMono()
     Canvas(modifier) {
         val maxC = days.maxOf { it.count }.coerceAtLeast(1)
         val padB = 16f
         val bw = size.width / days.size
-        val axisPaint = monoPaint(axis, 10.dp.toPx())
+        val axisPaint = monoPaint(axis, 10.dp.toPx(), tf)
         days.forEachIndexed { i, b ->
             val h = (size.height - padB) * b.count / maxC
             drawRoundRect(fill, Offset(i * bw + 1f, size.height - padB - h),
