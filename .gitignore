@@ -11,3 +11,7 @@
 __pycache__/
 /recordings/
 /compare/
+.pdf
+.csv
+.apk
+.aab
