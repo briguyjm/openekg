@@ -62,6 +62,4 @@ If this policy changes, the updated version will be posted at this address with 
 
 ## Contact
 
-Questions about this policy: Brian Mays, \[contact email\].
-
-- [ ] Replace \[contact email\] with the support address listed in Play Console before publishing
+Questions about this policy: Brian Mays, brian.mays626d@gmail.com
